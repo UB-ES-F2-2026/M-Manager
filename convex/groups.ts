@@ -21,7 +21,10 @@ type GroupErrorCode =
   | "NOT_FOUND"
   | "INVALID_PAYER"
   | "INVALID_PARTICIPANTS"
-  | "TRANSFER_NOT_PENDING";
+  | "TRANSFER_NOT_PENDING"
+  | "NOT_ALLOWED"
+  | "PENDING_DEBTS"
+  | "GROUP_CLOSED";
 
 export const MAX_GROUP_NAME_LENGTH = 80;
 export const MAX_GROUP_DESCRIPTION_LENGTH = 200;
@@ -189,7 +192,9 @@ function compareMembers(
 
 /**
  * Groups the signed-in user belongs to, for the /groups list (US4.1).
- * Sorted by name; `role` lets the UI tell the groups the user created.
+ * Open groups first and closed ones at the end, for «Grups tancats» (US4.4),
+ * each part sorted by name. `role` lets the UI tell the groups the user
+ * created; `closedAt` is null while the group is open.
  */
 export const listMine = query({
   args: {},
@@ -211,13 +216,18 @@ export const listMine = query({
               name: group.name,
               description: group.description,
               role: membership.role,
+              closedAt: group.closedAt ?? null,
             };
       }),
     );
 
     return groups
       .filter((group) => group !== null)
-      .sort((a, b) => a.name.localeCompare(b.name, "ca"));
+      .sort(
+        (a, b) =>
+          Number(a.closedAt !== null) - Number(b.closedAt !== null) ||
+          a.name.localeCompare(b.name, "ca"),
+      );
   },
 });
 
@@ -243,6 +253,7 @@ export const get = query({
       name: group.name,
       description: group.description,
       code: group.code,
+      closedAt: group.closedAt ?? null,
       myRole: myMembership.role,
       members: await loadMembers(ctx, group._id),
     };
@@ -490,5 +501,73 @@ export const settleDebt = mutation({
       amountCents: args.amountCents,
       recordedBy: userId,
     });
+  },
+});
+
+export const ONLY_ADMIN_CAN_CLOSE_MESSAGE = "Només l'Admin pot tancar el grup.";
+export const GROUP_CLOSED_MESSAGE = "Aquest grup està tancat.";
+export const PENDING_DEBTS_MESSAGE =
+  "Encara hi ha deutes pendents. Salda'ls abans de tancar el grup.";
+export const ADMIN_CANNOT_LEAVE_MESSAGE = "L'Admin no pot sortir del grup: l'ha de tancar.";
+export const PENDING_BALANCE_MESSAGE =
+  "Encara tens un saldo pendent en aquest grup. Salda'l abans de sortir-ne.";
+
+/** Loads the group for a mutation, or fails with NOT_FOUND for non-members. */
+async function requireMemberAccess(ctx: MutationCtx, rawGroupId: string, userId: Id<"users">) {
+  const access = await getMemberAccess(ctx, rawGroupId, userId);
+  return access ?? throwGroupError("NOT_FOUND", GROUP_NOT_FOUND_MESSAGE);
+}
+
+/**
+ * «Tancar el grup» (US4.4). Only the Admin (owner) can close it, and only when
+ * every member is «En pau». Payments still waiting to be confirmed (US4.5) do
+ * not stop it, because balances already count them.
+ * The group becomes read-only: history and balances can still be seen.
+ */
+export const close = mutation({
+  args: { groupId: v.string() },
+  handler: async (ctx, args): Promise<null> => {
+    const userId = await requireAuthUserId(ctx);
+    const { group, myMembership } = await requireMemberAccess(ctx, args.groupId, userId);
+    if (myMembership.role !== "owner") {
+      throwGroupError("NOT_ALLOWED", ONLY_ADMIN_CAN_CLOSE_MESSAGE);
+    }
+    if (group.closedAt !== undefined) {
+      throwGroupError("GROUP_CLOSED", GROUP_CLOSED_MESSAGE);
+    }
+
+    const { balances } = await loadBalances(ctx, group._id);
+    if (balances.some((balance) => balance.balanceCents !== 0)) {
+      throwGroupError("PENDING_DEBTS", PENDING_DEBTS_MESSAGE);
+    }
+
+    await ctx.db.patch(group._id, { closedAt: Date.now() });
+    return null;
+  },
+});
+
+/**
+ * «Sortir del grup» (US4.4). Any member except the Admin can leave, only when
+ * their own balance is 0. Their past expenses and settlements are kept, so the
+ * group's accounts still add up; the group leaves their list and they leave
+ * «Membres». The Admin cannot leave: they close the group instead.
+ */
+export const leave = mutation({
+  args: { groupId: v.string() },
+  handler: async (ctx, args): Promise<null> => {
+    const userId = await requireAuthUserId(ctx);
+    const { group, myMembership } = await requireMemberAccess(ctx, args.groupId, userId);
+    if (myMembership.role === "owner") {
+      throwGroupError("NOT_ALLOWED", ADMIN_CANNOT_LEAVE_MESSAGE);
+    }
+
+    const { balances } = await loadBalances(ctx, group._id);
+    const myBalance = balances.find((balance) => balance.userId === userId)?.balanceCents ?? 0;
+    if (myBalance !== 0) {
+      throwGroupError("PENDING_DEBTS", PENDING_BALANCE_MESSAGE);
+    }
+
+    await ctx.db.delete(myMembership._id);
+    return null;
   },
 });
