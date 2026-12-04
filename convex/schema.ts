@@ -13,7 +13,7 @@ import { transactionCategoryValidator } from "./lib/transactionCategories";
  * Auth tables + user profile fields (name, email) + transactions (US2.1)
  * + assets and debts (US3.2) + recurring movement rules (US2.5) + budgets (US3.1)
  * + groups and their members (US4.1) + shared group expenses (US4.2)
- * + settlements between members (US4.3).
+ * + settlements between members (US4.3) + closed groups (US4.4).
  */
 export default defineSchema({
   ...authTables,
@@ -115,11 +115,15 @@ export default defineSchema({
    * `code` is the unique invite code: 6 uppercase characters from A–Z and 2–9
    * without 0, O, 1 or I. Unique because the join mutation looks it up with
    * `by_code` and the create mutation retries until it is free.
+   * `closedAt` (US4.4) is when the Admin closed the group, in ms; missing means
+   * the group is open. A closed group is read-only: no expenses, settlements
+   * or new members, but its history and balances can still be seen.
    */
   groups: defineTable({
     name: v.string(),
     description: v.string(),
     code: v.string(),
+    closedAt: v.optional(v.number()),
   }).index("by_code", ["code"]),
 
   /**
