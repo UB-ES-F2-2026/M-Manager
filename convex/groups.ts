@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { requireAuthUserId } from "./lib/auth";
 import type { GroupRole } from "./lib/groupRoles";
@@ -102,7 +102,9 @@ export const create = mutation({
  * The code is trimmed and uppercased first, so "k7m2qx " also works.
  * A badly formed code and an unknown code fail the same way.
  * Joining a group twice is not an error: `alreadyMember` tells the UI to show
- * «Ja formes part d'aquest grup.» and open the group detail.
+ * «Ja formes part d'aquest grup.» and open the group detail, also when the
+ * group is closed (members can still read it). A closed group does not accept
+ * new members: «Aquest grup està tancat.» (US4.4).
  */
 export const join = mutation({
   args: { code: v.string() },
@@ -133,6 +135,7 @@ export const join = mutation({
     if (membership !== null) {
       return { groupId: group._id, alreadyMember: true };
     }
+    assertGroupOpen(group);
 
     await ctx.db.insert("groupMembers", {
       groupId: group._id,
@@ -286,7 +289,8 @@ const splitValidator = v.union(
 /**
  * Adds a shared expense to a group (US4.2).
  * Only members can add one: a malformed id, a missing group and a group the
- * user is not in all fail with the same NOT_FOUND.
+ * user is not in all fail with the same NOT_FOUND. A closed group (US4.4)
+ * does not accept new expenses.
  * The concept and amount follow the same rules as transactions. The payer and
  * every participant must be members; the payer does not need to participate.
  * The shares are computed here, in cents, and always add up to `amountCents`.
@@ -316,6 +320,7 @@ export const createExpense = mutation({
     if (!memberIds.has(userId)) {
       throwGroupError("NOT_FOUND", GROUP_NOT_FOUND_MESSAGE);
     }
+    assertGroupOpen(group);
 
     const concept = assertValidConcept(args.concept);
     assertValidAmountCents(args.amountCents);
@@ -465,7 +470,8 @@ export const TRANSFER_NOT_PENDING_MESSAGE = "Aquest deute ja no està pendent.";
  * Only a transfer that is currently suggested can be settled, with exactly its
  * amount: partial amounts are out of scope, and if two members settle the same
  * transfer at once the second one fails instead of paying twice.
- * Non-members get NOT_FOUND without revealing the group. Returns the new id.
+ * Non-members get NOT_FOUND without revealing the group, and a closed group
+ * (US4.4) does not accept settlements. Returns the new id.
  */
 export const settleDebt = mutation({
   args: {
@@ -480,6 +486,7 @@ export const settleDebt = mutation({
     if (access === null) {
       return throwGroupError("NOT_FOUND", GROUP_NOT_FOUND_MESSAGE);
     }
+    assertGroupOpen(access.group);
     const groupId = access.group._id;
     assertValidAmountCents(args.amountCents);
 
@@ -512,6 +519,16 @@ export const ADMIN_CANNOT_LEAVE_MESSAGE = "L'Admin no pot sortir del grup: l'ha 
 export const PENDING_BALANCE_MESSAGE =
   "Encara tens un saldo pendent en aquest grup. Salda'l abans de sortir-ne.";
 
+/**
+ * A closed group is read-only (US4.4): no new expenses, settlements or members.
+ * Checked after the membership, so non-members still get NOT_FOUND.
+ */
+function assertGroupOpen(group: Doc<"groups">): void {
+  if (group.closedAt !== undefined) {
+    throwGroupError("GROUP_CLOSED", GROUP_CLOSED_MESSAGE);
+  }
+}
+
 /** Loads the group for a mutation, or fails with NOT_FOUND for non-members. */
 async function requireMemberAccess(ctx: MutationCtx, rawGroupId: string, userId: Id<"users">) {
   const access = await getMemberAccess(ctx, rawGroupId, userId);
@@ -532,9 +549,7 @@ export const close = mutation({
     if (myMembership.role !== "owner") {
       throwGroupError("NOT_ALLOWED", ONLY_ADMIN_CAN_CLOSE_MESSAGE);
     }
-    if (group.closedAt !== undefined) {
-      throwGroupError("GROUP_CLOSED", GROUP_CLOSED_MESSAGE);
-    }
+    assertGroupOpen(group);
 
     const { balances } = await loadBalances(ctx, group._id);
     if (balances.some((balance) => balance.balanceCents !== 0)) {
