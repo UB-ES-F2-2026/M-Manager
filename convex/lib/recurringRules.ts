@@ -29,6 +29,9 @@ export async function findRuleBySourceTransaction(
  * Creates or updates the rule for `sourceTransactionId`.
  * Sets `lastMaterializedAt` on insert so the cron does not recreate the
  * same day as the original form save (US2.5 AC3).
+ * Also links the source transaction to the rule (`recurringId`), because the
+ * original movement counts as recurring too (US2.6). Linking on every save
+ * also covers rules created before US2.6.
  */
 export async function upsertRuleForTransaction(
   ctx: MutationCtx,
@@ -59,18 +62,26 @@ export async function upsertRuleForTransaction(
     monthOfYear: recurrence.monthOfYear,
   };
 
+  let ruleId: Id<"recurringTransactions">;
   if (existing === null) {
-    return await ctx.db.insert("recurringTransactions", {
+    ruleId = await ctx.db.insert("recurringTransactions", {
       ...fields,
       lastMaterializedAt: args.sourceDateMs,
     });
+  } else {
+    await ctx.db.patch(existing._id, fields);
+    ruleId = existing._id;
   }
 
-  await ctx.db.patch(existing._id, fields);
-  return existing._id;
+  await ctx.db.patch(args.sourceTransactionId, { recurringId: ruleId });
+  return ruleId;
 }
 
-/** Deletes the rule for this source transaction, if it exists (AC1: switch off). */
+/**
+ * Deletes the rule for this source transaction, if it exists (US2.5 AC1: switch off),
+ * and unlinks the source transaction. Movements the rule already generated keep
+ * their `recurringId`: the history stays as it was (US2.6).
+ */
 export async function deleteRuleForSourceTransaction(
   ctx: MutationCtx,
   sourceTransactionId: Id<"transactions">,
@@ -78,6 +89,8 @@ export async function deleteRuleForSourceTransaction(
   const existing = await findRuleBySourceTransaction(ctx, sourceTransactionId);
   if (existing !== null) {
     await ctx.db.delete(existing._id);
+    await ctx.db.patch(existing.sourceTransactionId, { recurringId: undefined
+    });
   }
 }
 
