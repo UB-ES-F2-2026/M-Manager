@@ -5,6 +5,7 @@ import { assetTypeValidator } from "./lib/assetTypes";
 import { budgetCategoryValidator } from "./lib/budgetCategories";
 import { groupRoleValidator } from "./lib/groupRoles";
 import { recurrenceFrequencyValidator } from "./lib/recurrenceFrequencies";
+import { recurringStatusValidator } from "./lib/recurringStatus";
 import { splitModeValidator } from "./lib/splitModes";
 import { transactionCategoryValidator } from "./lib/transactionCategories";
 
@@ -35,7 +36,6 @@ export default defineSchema({
    * Money movements (income or expense) owned by a single user (US2.1).
    * Amounts are always positive cents; `type` says whether it is income or expense.
    * `date` is a Unix timestamp in milliseconds.
-   * recurringId points to the ID of the recurring transaction rule that owns this transaction.
    */
   transactions: defineTable({
     userId: v.id("users"),
@@ -45,13 +45,20 @@ export default defineSchema({
     category: transactionCategoryValidator,
     /** Short label shown in the history list (e.g. "Supermercat"). */
     concept: v.string(),
+    /**
+     * Recurring payment this movement belongs to (US2.6): the rule that generated it,
+     * or the rule created from it (the source movement). Optional: one-off movements
+     * and those generated before US2.6 have none.
+     */
     recurringId: v.optional(v.id("recurringTransactions")),
   }).index("by_user_and_date", ["userId", "date"]),
 
   /**
    * Recurrence rule for a movement (US2.5).
-   * Configured from the transaction form; the daily cron materializes a normal
-   * row in `transactions` (without making that new row recurrent).
+   * Created from the transaction form; the daily cron materializes a row in
+   * `transactions` linked to the rule through `recurringId` (US2.6).
+   * Its payment data is edited from «Editar el recurrent» and only affects
+   * future movements (US2.6).
    * `dayOfMonth` is 1–28; `monthOfYear` (1–12) is the anchor month for yearly rules.
    */
   recurringTransactions: defineTable({
@@ -69,6 +76,11 @@ export default defineSchema({
     monthOfYear: v.number(),
     /** Last cron materialization timestamp in ms (dedup for AC3). */
     lastMaterializedAt: v.optional(v.number()),
+    /**
+     * Active, paused or finished (US2.6). Only active rules generate movements.
+     * Optional: rules saved before US2.6 have none and count as active.
+     */
+    status: v.optional(recurringStatusValidator),
   })
     .index("by_user", ["userId"])
     .index("by_source_transaction", ["sourceTransactionId"])

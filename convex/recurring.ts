@@ -1,7 +1,13 @@
 import { v } from "convex/values";
-import { internalMutation, query } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { requireAuthUserId } from "./lib/auth";
 import { assertValidDateRange } from "./lib/dateRange";
+import { requireOwnedDocument } from "./lib/ownership";
+import {
+  assertValidRecurrenceInput,
+  recurrenceInputValidator,
+} from "./lib/recurrenceFrequencies";
 import {
   expandUpcomingPayments,
   ruleMatchesCivilDay,
@@ -10,6 +16,30 @@ import {
   utcMidnight,
 } from "./lib/recurringOccurrences";
 import { findRuleBySourceTransaction } from "./lib/recurringRules";
+import {
+  assertRecurringAction,
+  ruleStatus,
+  type RecurrenceAction,
+} from "./lib/recurringStatus";
+import { transactionCategoryValidator } from "./lib/transactionCategories";
+import { assertValidAmountCents, assertValidConcept } from "./lib/validation";
+
+const NOT_FOUND_MESSAGE = "No s'ha trobat aquest recurrent.";
+
+/**
+ * Loads one of the caller's rules and checks `action` is allowed in its state (US2.6).
+ * Another user's rule fails as not found, like a missing one.
+ */
+async function requireRuleForAction(
+  ctx: MutationCtx,
+  recurringId: Id<"recurringTransactions">,
+  action: RecurrenceAction,
+): Promise<Doc<"recurringTransactions">> {
+  const userId = await requireAuthUserId(ctx);
+  const rule = await requireOwnedDocument(ctx, userId, recurringId, NOT_FOUND_MESSAGE);
+  assertRecurringAction(ruleStatus(rule), action);
+  return rule;
+}
 
 /**
  * Recurrence rule linked to a transaction, for the edit form (US2.5 AC1).
@@ -43,8 +73,106 @@ export const forTransaction = query({
 });
 
 /**
- * Pending occurrences of the caller's recurring rules in the next window
- * (US2.5 AC2). Sorted ascending by date.
+ * One of the caller's recurring payments, for «Editar el recurrent» (US2.6).
+ * Takes the id as a string because it comes from the URL; returns null when it is
+ * malformed, missing or another user's. `status` is already resolved (never undefined).
+ */
+export const get = query({
+  args: { recurringId: v.string() },
+  handler: async (ctx, { recurringId }) => {
+    const userId = await requireAuthUserId(ctx);
+    const id = ctx.db.normalizeId("recurringTransactions", recurringId);
+    if (id === null) {
+      return null;
+    }
+
+    const rule = await ctx.db.get(id);
+    if (rule === null || rule.userId !== userId) {
+      return null;
+    }
+
+    return {
+      _id: rule._id,
+      sourceTransactionId: rule.sourceTransactionId,
+      type: rule.type,
+      amountCents: rule.amountCents,
+      category: rule.category,
+      concept: rule.concept,
+      frequency: rule.frequency,
+      dayOfMonth: rule.dayOfMonth,
+      monthOfYear: rule.monthOfYear,
+      status: ruleStatus(rule),
+    };
+  },
+});
+
+/**
+ * Edits a recurring payment: amount, category, concept, frequency and day (US2.6).
+ * Only the rule changes, so only movements generated from now on use the new data;
+ * the source movement and the ones already generated stay as they are.
+ * Not allowed once the rule is finished.
+ */
+export const update = mutation({
+  args: {
+    recurringId: v.id("recurringTransactions"),
+    amountCents: v.number(),
+    category: transactionCategoryValidator,
+    concept: v.string(),
+    recurrence: recurrenceInputValidator,
+  },
+  handler: async (ctx, { recurringId, amountCents, category, concept, recurrence }) => {
+    await requireRuleForAction(ctx, recurringId, "edit");
+    assertValidAmountCents(amountCents);
+    const validRecurrence = assertValidRecurrenceInput(recurrence);
+
+    await ctx.db.patch(recurringId, {
+      amountCents,
+      category,
+      concept: assertValidConcept(concept),
+      frequency: validRecurrence.frequency,
+      dayOfMonth: validRecurrence.dayOfMonth,
+      monthOfYear: validRecurrence.monthOfYear,
+    });
+  },
+});
+
+/** Pauses an active recurring payment: it generates nothing until resumed (US2.6). */
+export const pause = mutation({
+  args: { recurringId: v.id("recurringTransactions") },
+  handler: async (ctx, { recurringId }) => {
+    await requireRuleForAction(ctx, recurringId, "pause");
+    await ctx.db.patch(recurringId, { status: "paused" });
+  },
+});
+
+/**
+ * Resumes a paused recurring payment (US2.6). The days that passed while paused
+ * are not generated afterwards: the daily job only looks at today.
+ */
+export const resume = mutation({
+  args: { recurringId: v.id("recurringTransactions") },
+  handler: async (ctx, { recurringId }) => {
+    await requireRuleForAction(ctx, recurringId, "resume");
+    await ctx.db.patch(recurringId, { status: "active" });
+  },
+});
+
+/**
+ * Finishes an active or paused recurring payment for good (US2.6): it generates
+ * nothing else and cannot be undone. Movements already generated are kept.
+ */
+export const finish = mutation({
+  args: { recurringId: v.id("recurringTransactions") },
+  handler: async (ctx, { recurringId }) => {
+    await requireRuleForAction(ctx, recurringId, "finish");
+    await ctx.db.patch(recurringId, { status: "finished" });
+  },
+});
+
+/**
+ * Pending occurrences of the caller's active recurring rules in the next window
+ * (US2.5 AC2). Sorted ascending by date. Paused and finished rules are left out:
+ * «Pròxims pagaments» only shows active ones (US2.6).
  *
  * `rangeStart` / `rangeEnd` are inclusive UTC midnights for the civil days of
  * the user's local calendar (client builds them, like month bounds in US2.4).
@@ -62,15 +190,18 @@ export const upcomingPayments = query({
       .query("recurringTransactions")
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect();
+    const activeRules = rules.filter((rule) => ruleStatus(rule) === "active");
 
-    return expandUpcomingPayments(rules, rangeStart, rangeEnd);
+    return expandUpcomingPayments(activeRules, rangeStart, rangeEnd);
   },
 });
 
 /**
- * Daily job (US2.5 AC3): for each rule that matches today's UTC civil day,
- * inserts a normal transaction and records lastMaterializedAt so it is not
- * duplicated if the cron runs again the same day.
+ * Daily job (US2.5 AC3): for each active rule that matches today's UTC civil day,
+ * inserts a transaction linked to the rule (`recurringId`, US2.6) and records
+ * lastMaterializedAt so it is not duplicated if the cron runs again the same day.
+ * Paused and finished rules are skipped (US2.6). Resuming does not backfill the
+ * days that passed while paused, because the job only looks at today.
  */
 export const materializeDue = internalMutation({
   args: {
@@ -89,6 +220,9 @@ export const materializeDue = internalMutation({
 
     let created = 0;
     for (const rule of candidates) {
+      if (ruleStatus(rule) !== "active") {
+        continue;
+      }
       if (!ruleMatchesCivilDay(rule, month, day)) {
         continue;
       }

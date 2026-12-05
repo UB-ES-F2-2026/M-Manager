@@ -26,9 +26,13 @@ export async function findRuleBySourceTransaction(
 }
 
 /**
- * Creates or updates the rule for `sourceTransactionId`.
- * Sets `lastMaterializedAt` on insert so the cron does not recreate the
- * same day as the original form save (US2.5 AC3).
+ * Creates or updates the rule for `sourceTransactionId` from the transaction form.
+ * - New rule: copies the payment data of the transaction (type, amount, category,
+ *   concept) and sets `lastMaterializedAt` so the cron does not recreate the same
+ *   day as the form save (US2.5 AC3).
+ * - Existing rule: only updates frequency, day and month. The payment data is
+ *   edited from «Editar el recurrent» and only affects future movements (US2.6),
+ *   so saving the source transaction must not overwrite it.
  * Also links the source transaction to the rule (`recurringId`), because the
  * original movement counts as recurring too (US2.6). Linking on every save
  * also covers rules created before US2.6.
@@ -50,13 +54,8 @@ export async function upsertRuleForTransaction(
     args.sourceTransactionId,
   );
 
-  const fields = {
-    userId: args.userId,
-    sourceTransactionId: args.sourceTransactionId,
-    type: args.snapshot.type,
-    amountCents: args.snapshot.amountCents,
-    category: args.snapshot.category,
-    concept: args.snapshot.concept,
+  // The only fields the form may change on an existing rule (US2.6).
+  const recurrenceFields = {
     frequency: recurrence.frequency,
     dayOfMonth: recurrence.dayOfMonth,
     monthOfYear: recurrence.monthOfYear,
@@ -65,11 +64,17 @@ export async function upsertRuleForTransaction(
   let ruleId: Id<"recurringTransactions">;
   if (existing === null) {
     ruleId = await ctx.db.insert("recurringTransactions", {
-      ...fields,
+      userId: args.userId,
+      sourceTransactionId: args.sourceTransactionId,
+      type: args.snapshot.type,
+      amountCents: args.snapshot.amountCents,
+      category: args.snapshot.category,
+      concept: args.snapshot.concept,
+      ...recurrenceFields,
       lastMaterializedAt: args.sourceDateMs,
     });
   } else {
-    await ctx.db.patch(existing._id, fields);
+    await ctx.db.patch(existing._id, recurrenceFields);
     ruleId = existing._id;
   }
 
@@ -94,23 +99,3 @@ export async function deleteRuleForSourceTransaction(
   }
 }
 
-/**
- * Keeps amount/type/concept/category on an existing rule in sync when the
- * source transaction is edited without changing the recurrence toggle.
- */
-export async function syncRuleSnapshotForTransaction(
-  ctx: MutationCtx,
-  sourceTransactionId: Id<"transactions">,
-  snapshot: TransactionSnapshot,
-): Promise<void> {
-  const existing = await findRuleBySourceTransaction(ctx, sourceTransactionId);
-  if (existing === null) {
-    return;
-  }
-  await ctx.db.patch(existing._id, {
-    type: snapshot.type,
-    amountCents: snapshot.amountCents,
-    category: snapshot.category,
-    concept: snapshot.concept,
-  });
-}

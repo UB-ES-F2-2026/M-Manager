@@ -183,7 +183,7 @@ describe("US2.5 AC1 · recurrence from the transaction form", () => {
     expect(await listTransactions(t)).toHaveLength(1);
   });
 
-  it("update without recurrence keeps the rule and syncs amount/concept", async () => {
+  it("update without recurrence keeps the rule and its payment data (US2.6)", async () => {
     const t = setup();
     const { client } = await signedInAs(t, "Ana");
     const transactionId = await client.mutation(api.transactions.create, {
@@ -200,10 +200,42 @@ describe("US2.5 AC1 · recurrence from the transaction form", () => {
 
     const rule = await getRuleForSource(t, transactionId);
     expect(rule).toMatchObject({
-      amountCents: 80000,
-      concept: "Lloguer pis",
+      amountCents: RENT.amountCents,
+      concept: RENT.concept,
       frequency: "monthly",
       dayOfMonth: 15,
+    });
+  });
+
+  it("saving the source movement with the switch on only changes the rule's frequency and day (US2.6)", async () => {
+    const t = setup();
+    const { client } = await signedInAs(t, "Ana");
+    const transactionId = await client.mutation(api.transactions.create, {
+      ...RENT,
+      recurrence: MONTHLY,
+    });
+
+    // What the edit form sends: the movement's fields plus the recurrence settings.
+    await client.mutation(api.transactions.update, {
+      transactionId,
+      ...RENT,
+      amountCents: 80000,
+      concept: "Lloguer pis",
+      recurrence: { ...MONTHLY, dayOfMonth: 20 },
+    });
+
+    expect(await getRuleForSource(t, transactionId)).toMatchObject({
+      type: RENT.type,
+      amountCents: RENT.amountCents,
+      category: RENT.category,
+      concept: RENT.concept,
+      frequency: "monthly",
+      dayOfMonth: 20,
+    });
+    // The movement itself does change.
+    expect(await t.run((ctx) => ctx.db.get(transactionId))).toMatchObject({
+      amountCents: 80000,
+      concept: "Lloguer pis",
     });
   });
 
@@ -416,30 +448,41 @@ describe("US2.5 AC3 · daily materialization", () => {
   });
 });
 
+/** Monthly rent created on 1 Mar and materialized on 15 Apr. */
+async function sourceAndGenerated(t: TestConvex) {
+  const { client } = await signedInAs(t, "Ana");
+  const sourceId = await client.mutation(api.transactions.create, {
+    ...RENT,
+    date: Date.UTC(2026, 2, 1),
+    recurrence: MONTHLY,
+  });
+  await t.mutation(internal.recurring.materializeDue, {
+    nowMs: Date.UTC(2026, 3, 15, 12, 0, 0),
+  });
+  const rule = await getRuleForSource(t, sourceId);
+  const generated = (await listTransactions(t)).find((row) => row._id !== sourceId);
+  if (rule === null || generated === undefined) {
+    throw new Error("setup failed: expected a rule and a generated movement");
+  }
+  return { client, sourceId, ruleId: rule._id, generatedId: generated._id };
+}
+
+function getTransaction(t: TestConvex, transactionId: Id<"transactions">) {
+  return t.run((ctx) => ctx.db.get(transactionId));
+}
+
+function getRule(t: TestConvex, ruleId: Id<"recurringTransactions">) {
+  return t.run((ctx) => ctx.db.get(ruleId));
+}
+
+/** Runs the daily job at noon UTC of the given civil day. */
+function runDailyJob(t: TestConvex, year: number, monthIndex: number, day: number) {
+  return t.mutation(internal.recurring.materializeDue, {
+    nowMs: Date.UTC(year, monthIndex, day, 12, 0, 0),
+  });
+}
+
 describe("US2.6 AC1 · movements linked to their recurring rule", () => {
-  /** Monthly rent created on 1 Mar and materialized on 15 Apr. */
-  async function sourceAndGenerated(t: TestConvex) {
-    const { client } = await signedInAs(t, "Ana");
-    const sourceId = await client.mutation(api.transactions.create, {
-      ...RENT,
-      date: Date.UTC(2026, 2, 1),
-      recurrence: MONTHLY,
-    });
-    await t.mutation(internal.recurring.materializeDue, {
-      nowMs: Date.UTC(2026, 3, 15, 12, 0, 0),
-    });
-    const rule = await getRuleForSource(t, sourceId);
-    const generated = (await listTransactions(t)).find((row) => row._id !== sourceId);
-    if (rule === null || generated === undefined) {
-      throw new Error("setup failed: expected a rule and a generated movement");
-    }
-    return { client, sourceId, ruleId: rule._id, generatedId: generated._id };
-  }
-
-  function getTransaction(t: TestConvex, transactionId: Id<"transactions">) {
-    return t.run((ctx) => ctx.db.get(transactionId));
-  }
-
   it("the daily job links the generated movement to its rule", async () => {
     const t = setup();
     const { ruleId, generatedId } = await sourceAndGenerated(t);
@@ -564,5 +607,285 @@ describe("US2.6 AC1 · movements linked to their recurring rule", () => {
 
     expect((await getTransaction(t, transactionId))?.recurringId).toBe(ruleId);
     expect(await listRules(t)).toHaveLength(1);
+  });
+});
+
+/** What «Editar el recurrent» sends: the rent with a new amount and concept. */
+const RENT_EDIT = {
+  amountCents: 80000,
+  category: "housing" as const,
+  concept: "Lloguer pis",
+  recurrence: { ...MONTHLY, dayOfMonth: 20 },
+};
+
+describe("US2.6 · get one recurring payment", () => {
+  it("returns the caller's rule with its status resolved", async () => {
+    const t = setup();
+    const { client, sourceId, ruleId } = await sourceAndGenerated(t);
+
+    expect(await client.query(api.recurring.get, { recurringId: String(ruleId) })).toEqual({
+      _id: ruleId,
+      sourceTransactionId: sourceId,
+      type: RENT.type,
+      amountCents: RENT.amountCents,
+      category: RENT.category,
+      concept: RENT.concept,
+      frequency: "monthly",
+      dayOfMonth: 15,
+      monthOfYear: 3,
+      status: "active",
+    });
+  });
+
+  it("returns null for another user's rule or a malformed id", async () => {
+    const t = setup();
+    const { ruleId } = await sourceAndGenerated(t);
+    const biel = await signedInAs(t, "Biel");
+
+    expect(await biel.client.query(api.recurring.get, { recurringId: String(ruleId) })).toBeNull();
+    expect(await biel.client.query(api.recurring.get, { recurringId: "not-an-id" })).toBeNull();
+  });
+
+  it("requires a signed-in user", async () => {
+    const t = setup();
+    await expectConvexError(t.query(api.recurring.get, { recurringId: "x" }), {
+      code: "UNAUTHENTICATED",
+    });
+  });
+});
+
+describe("US2.6 · edit a recurring payment", () => {
+  it("changes the rule only: past movements keep their data", async () => {
+    const t = setup();
+    const { client, sourceId, ruleId, generatedId } = await sourceAndGenerated(t);
+
+    await client.mutation(api.recurring.update, { recurringId: ruleId, ...RENT_EDIT });
+
+    expect(await getRule(t, ruleId)).toMatchObject({
+      amountCents: 80000,
+      concept: "Lloguer pis",
+      dayOfMonth: 20,
+    });
+    for (const id of [sourceId, generatedId]) {
+      expect(await getTransaction(t, id)).toMatchObject({
+        amountCents: RENT.amountCents,
+        concept: RENT.concept,
+      });
+    }
+  });
+
+  it("the next generated movement uses the new data, on the new day", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+    await client.mutation(api.recurring.update, { recurringId: ruleId, ...RENT_EDIT });
+
+    expect(await runDailyJob(t, 2026, 4, 15)).toEqual({ created: 0 }); // old day
+    expect(await runDailyJob(t, 2026, 4, 20)).toEqual({ created: 1 });
+
+    const may = (await listTransactions(t)).find((row) => row.date === Date.UTC(2026, 4, 20));
+    expect(may).toMatchObject({ amountCents: 80000, concept: "Lloguer pis", recurringId: ruleId });
+  });
+
+  it("trims the concept and rejects a zero amount, a day outside 1–28 and a blank concept", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+
+    await expectConvexError(
+      client.mutation(api.recurring.update, { recurringId: ruleId, ...RENT_EDIT, amountCents: 0 }),
+      { code: "INVALID_AMOUNT" },
+    );
+    await expectConvexError(
+      client.mutation(api.recurring.update, {
+        recurringId: ruleId,
+        ...RENT_EDIT,
+        recurrence: { ...MONTHLY, dayOfMonth: 29 },
+      }),
+      { code: "INVALID_DAY_OF_MONTH", message: DAY_OF_MONTH_MESSAGE },
+    );
+    await expectConvexError(
+      client.mutation(api.recurring.update, { recurringId: ruleId, ...RENT_EDIT, concept: "  " }),
+      { code: "INVALID_CONCEPT" },
+    );
+    expect(await getRule(t, ruleId)).toMatchObject({ amountCents: RENT.amountCents, dayOfMonth: 15 });
+
+    await client.mutation(api.recurring.update, {
+      recurringId: ruleId,
+      ...RENT_EDIT,
+      concept: "  Lloguer pis  ",
+    });
+    expect((await getRule(t, ruleId))?.concept).toBe("Lloguer pis");
+  });
+
+  it("another user's rule fails as not found", async () => {
+    const t = setup();
+    const { ruleId } = await sourceAndGenerated(t);
+    const biel = await signedInAs(t, "Biel");
+
+    await expectConvexError(
+      biel.client.mutation(api.recurring.update, { recurringId: ruleId, ...RENT_EDIT }),
+      { code: "NOT_FOUND" },
+    );
+  });
+
+  it("a paused rule can be edited", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+    await client.mutation(api.recurring.pause, { recurringId: ruleId });
+
+    await client.mutation(api.recurring.update, { recurringId: ruleId, ...RENT_EDIT });
+
+    expect(await getRule(t, ruleId)).toMatchObject({ amountCents: 80000, status: "paused" });
+  });
+
+  it("saving the source movement afterwards does not undo the edit (option 1)", async () => {
+    const t = setup();
+    const { client, sourceId, ruleId } = await sourceAndGenerated(t);
+    await client.mutation(api.recurring.update, { recurringId: ruleId, ...RENT_EDIT });
+
+    // Fix a typo in the source movement from its form (switch on, as the form sends it).
+    await client.mutation(api.transactions.update, {
+      transactionId: sourceId,
+      ...RENT,
+      date: Date.UTC(2026, 2, 1),
+      concept: "Lloguer (març)",
+      recurrence: { ...MONTHLY, dayOfMonth: 20 },
+    });
+
+    expect(await getRule(t, ruleId)).toMatchObject({ amountCents: 80000, concept: "Lloguer pis" });
+  });
+});
+
+describe("US2.6 · pause and resume", () => {
+  it("a paused rule generates nothing and is left out of «Pròxims pagaments»", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+
+    await client.mutation(api.recurring.pause, { recurringId: ruleId });
+
+    expect((await getRule(t, ruleId))?.status).toBe("paused");
+    expect(await runDailyJob(t, 2026, 4, 15)).toEqual({ created: 0 });
+    expect(
+      await client.query(api.recurring.upcomingPayments, {
+        rangeStart: Date.UTC(2026, 4, 1),
+        rangeEnd: Date.UTC(2026, 5, 30),
+      }),
+    ).toEqual([]);
+  });
+
+  it("only an active rule can be paused", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+    await client.mutation(api.recurring.pause, { recurringId: ruleId });
+
+    await expectConvexError(client.mutation(api.recurring.pause, { recurringId: ruleId }), {
+      code: "INVALID_ACTION",
+    });
+  });
+
+  it("resuming generates again from the next payment day, without backfilling", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t); // 1 Mar source + 15 Apr generated
+    await client.mutation(api.recurring.pause, { recurringId: ruleId });
+    expect(await runDailyJob(t, 2026, 4, 15)).toEqual({ created: 0 }); // 15 May, paused
+
+    await client.mutation(api.recurring.resume, { recurringId: ruleId });
+    expect((await getRule(t, ruleId))?.status).toBe("active");
+
+    // Resumed on 20 May: May is not generated afterwards.
+    expect(await runDailyJob(t, 2026, 4, 20)).toEqual({ created: 0 });
+    expect(await listTransactions(t)).toHaveLength(2);
+    // The next payment day works again.
+    expect(await runDailyJob(t, 2026, 5, 15)).toEqual({ created: 1 });
+    expect(await listTransactions(t)).toHaveLength(3);
+  });
+
+  it("only a paused rule can be resumed", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+
+    await expectConvexError(client.mutation(api.recurring.resume, { recurringId: ruleId }), {
+      code: "INVALID_ACTION",
+    });
+  });
+
+  it("another user cannot pause, resume or finish the rule", async () => {
+    const t = setup();
+    const { ruleId } = await sourceAndGenerated(t);
+    const biel = await signedInAs(t, "Biel");
+
+    for (const action of [api.recurring.pause, api.recurring.resume, api.recurring.finish]) {
+      await expectConvexError(biel.client.mutation(action, { recurringId: ruleId }), {
+        code: "NOT_FOUND",
+      });
+    }
+    expect((await getRule(t, ruleId))?.status).toBeUndefined();
+  });
+});
+
+describe("US2.6 · finish", () => {
+  it("a finished rule generates nothing else and keeps what it generated", async () => {
+    const t = setup();
+    const { client, sourceId, ruleId, generatedId } = await sourceAndGenerated(t);
+
+    await client.mutation(api.recurring.finish, { recurringId: ruleId });
+
+    expect((await getRule(t, ruleId))?.status).toBe("finished");
+    expect(await runDailyJob(t, 2026, 4, 15)).toEqual({ created: 0 });
+    const remaining = (await listTransactions(t)).map((row) => row._id);
+    expect(remaining).toEqual(expect.arrayContaining([sourceId, generatedId]));
+    expect(remaining).toHaveLength(2);
+    expect((await getTransaction(t, generatedId))?.recurringId).toBe(ruleId);
+    expect(
+      await client.query(api.recurring.upcomingPayments, {
+        rangeStart: Date.UTC(2026, 4, 1),
+        rangeEnd: Date.UTC(2026, 5, 30),
+      }),
+    ).toEqual([]);
+  });
+
+  it("a paused rule can be finished", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+    await client.mutation(api.recurring.pause, { recurringId: ruleId });
+
+    await client.mutation(api.recurring.finish, { recurringId: ruleId });
+
+    expect((await getRule(t, ruleId))?.status).toBe("finished");
+  });
+
+  it("cannot be undone: a finished rule accepts no other action", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+    await client.mutation(api.recurring.finish, { recurringId: ruleId });
+
+    for (const action of [api.recurring.pause, api.recurring.resume, api.recurring.finish]) {
+      await expectConvexError(client.mutation(action, { recurringId: ruleId }), {
+        code: "INVALID_ACTION",
+      });
+    }
+    await expectConvexError(
+      client.mutation(api.recurring.update, { recurringId: ruleId, ...RENT_EDIT }),
+      { code: "INVALID_ACTION" },
+    );
+    expect(await getRule(t, ruleId)).toMatchObject({
+      status: "finished",
+      amountCents: RENT.amountCents,
+    });
+  });
+});
+
+describe("US2.6 · rules saved before US2.6 (no status)", () => {
+  it("count as active: the job generates them, get says active and they can be paused", async () => {
+    const t = setup();
+    const { client, ruleId } = await sourceAndGenerated(t);
+    expect((await getRule(t, ruleId))?.status).toBeUndefined();
+
+    expect(await client.query(api.recurring.get, { recurringId: String(ruleId) })).toMatchObject({
+      status: "active",
+    });
+    expect(await runDailyJob(t, 2026, 4, 15)).toEqual({ created: 1 });
+
+    await client.mutation(api.recurring.pause, { recurringId: ruleId });
+    expect((await getRule(t, ruleId))?.status).toBe("paused");
   });
 });
