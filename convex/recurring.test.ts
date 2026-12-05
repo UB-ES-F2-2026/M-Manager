@@ -183,7 +183,7 @@ describe("US2.5 AC1 · recurrence from the transaction form", () => {
     expect(await listTransactions(t)).toHaveLength(1);
   });
 
-  it("update without recurrence keeps the rule and syncs amount/concept", async () => {
+  it("update without recurrence keeps the rule and its payment data (US2.6)", async () => {
     const t = setup();
     const { client } = await signedInAs(t, "Ana");
     const transactionId = await client.mutation(api.transactions.create, {
@@ -200,10 +200,42 @@ describe("US2.5 AC1 · recurrence from the transaction form", () => {
 
     const rule = await getRuleForSource(t, transactionId);
     expect(rule).toMatchObject({
-      amountCents: 80000,
-      concept: "Lloguer pis",
+      amountCents: RENT.amountCents,
+      concept: RENT.concept,
       frequency: "monthly",
       dayOfMonth: 15,
+    });
+  });
+
+  it("saving the source movement with the switch on only changes the rule's frequency and day (US2.6)", async () => {
+    const t = setup();
+    const { client } = await signedInAs(t, "Ana");
+    const transactionId = await client.mutation(api.transactions.create, {
+      ...RENT,
+      recurrence: MONTHLY,
+    });
+
+    // What the edit form sends: the movement's fields plus the recurrence settings.
+    await client.mutation(api.transactions.update, {
+      transactionId,
+      ...RENT,
+      amountCents: 80000,
+      concept: "Lloguer pis",
+      recurrence: { ...MONTHLY, dayOfMonth: 20 },
+    });
+
+    expect(await getRuleForSource(t, transactionId)).toMatchObject({
+      type: RENT.type,
+      amountCents: RENT.amountCents,
+      category: RENT.category,
+      concept: RENT.concept,
+      frequency: "monthly",
+      dayOfMonth: 20,
+    });
+    // The movement itself does change.
+    expect(await t.run((ctx) => ctx.db.get(transactionId))).toMatchObject({
+      amountCents: 80000,
+      concept: "Lloguer pis",
     });
   });
 

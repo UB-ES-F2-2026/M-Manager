@@ -6,7 +6,6 @@ import { requireOwnedDocument } from "./lib/ownership";
 import { recurrenceInputValidator } from "./lib/recurrenceFrequencies";
 import {
   deleteRuleForSourceTransaction,
-  syncRuleSnapshotForTransaction,
   upsertRuleForTransaction,
 } from "./lib/recurringRules";
 import { transactionCategoryValidator } from "./lib/transactionCategories";
@@ -156,7 +155,11 @@ export const create = mutation({
   },
 });
 
-/** Edits one of the signed-in user's transactions (US2.2 / US2.5). */
+/**
+ * Edits one of the signed-in user's transactions (US2.2 / US2.5).
+ * Only this transaction changes: a linked rule keeps its payment data, and the
+ * recurrence switch can only change its frequency and day (US2.6).
+ */
 export const update = mutation({
   args: {
     transactionId: v.id("transactions"),
@@ -180,8 +183,6 @@ export const update = mutation({
         recurrence,
         sourceDateMs: fields.date,
       });
-    } else {
-      await syncRuleSnapshotForTransaction(ctx, transactionId, fields);
     }
   },
 });

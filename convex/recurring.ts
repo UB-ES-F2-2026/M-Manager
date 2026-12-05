@@ -10,6 +10,7 @@ import {
   utcMidnight,
 } from "./lib/recurringOccurrences";
 import { findRuleBySourceTransaction } from "./lib/recurringRules";
+import { ruleStatus } from "./lib/recurringStatus";
 
 /**
  * Recurrence rule linked to a transaction, for the edit form (US2.5 AC1).
@@ -68,9 +69,11 @@ export const upcomingPayments = query({
 });
 
 /**
- * Daily job (US2.5 AC3): for each rule that matches today's UTC civil day,
- * inserts a normal transaction and records lastMaterializedAt so it is not
- * duplicated if the cron runs again the same day.
+ * Daily job (US2.5 AC3): for each active rule that matches today's UTC civil day,
+ * inserts a transaction linked to the rule (`recurringId`, US2.6) and records
+ * lastMaterializedAt so it is not duplicated if the cron runs again the same day.
+ * Paused and finished rules are skipped (US2.6). Resuming does not backfill the
+ * days that passed while paused, because the job only looks at today.
  */
 export const materializeDue = internalMutation({
   args: {
@@ -89,6 +92,9 @@ export const materializeDue = internalMutation({
 
     let created = 0;
     for (const rule of candidates) {
+      if (ruleStatus(rule) !== "active") {
+        continue;
+      }
       if (!ruleMatchesCivilDay(rule, month, day)) {
         continue;
       }
