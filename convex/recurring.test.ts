@@ -8,6 +8,7 @@ import { DAY_OF_MONTH_MESSAGE } from "./lib/recurrenceFrequencies";
 import schema from "./schema";
 
 // US2.5 · Recurring movements: rules from the form, upcoming payments, daily cron.
+// US2.6 · Movements linked to the rule that created them.
 
 const modules = import.meta.glob("./**/!(*.*.*)*.*s");
 
@@ -412,5 +413,156 @@ describe("US2.5 AC3 · daily materialization", () => {
       }),
     ).toEqual({ created: 0 });
     expect(await listTransactions(t)).toHaveLength(1);
+  });
+});
+
+describe("US2.6 AC1 · movements linked to their recurring rule", () => {
+  /** Monthly rent created on 1 Mar and materialized on 15 Apr. */
+  async function sourceAndGenerated(t: TestConvex) {
+    const { client } = await signedInAs(t, "Ana");
+    const sourceId = await client.mutation(api.transactions.create, {
+      ...RENT,
+      date: Date.UTC(2026, 2, 1),
+      recurrence: MONTHLY,
+    });
+    await t.mutation(internal.recurring.materializeDue, {
+      nowMs: Date.UTC(2026, 3, 15, 12, 0, 0),
+    });
+    const rule = await getRuleForSource(t, sourceId);
+    const generated = (await listTransactions(t)).find((row) => row._id !== sourceId);
+    if (rule === null || generated === undefined) {
+      throw new Error("setup failed: expected a rule and a generated movement");
+    }
+    return { client, sourceId, ruleId: rule._id, generatedId: generated._id };
+  }
+
+  function getTransaction(t: TestConvex, transactionId: Id<"transactions">) {
+    return t.run((ctx) => ctx.db.get(transactionId));
+  }
+
+  it("the daily job links the generated movement to its rule", async () => {
+    const t = setup();
+    const { ruleId, generatedId } = await sourceAndGenerated(t);
+
+    expect((await getTransaction(t, generatedId))?.recurringId).toBe(ruleId);
+  });
+
+  it("creating with recurrence links the source movement to the new rule", async () => {
+    const t = setup();
+    const { client } = await signedInAs(t, "Ana");
+    const transactionId = await client.mutation(api.transactions.create, {
+      ...RENT,
+      recurrence: MONTHLY,
+    });
+
+    const rule = await getRuleForSource(t, transactionId);
+    expect(rule).not.toBeNull();
+    expect((await getTransaction(t, transactionId))?.recurringId).toBe(rule?._id);
+  });
+
+  it("a one-off movement has no link", async () => {
+    const t = setup();
+    const { client } = await signedInAs(t, "Ana");
+    const transactionId = await client.mutation(api.transactions.create, RENT);
+
+    expect((await getTransaction(t, transactionId))?.recurringId).toBeUndefined();
+  });
+
+  it("turning the recurrence off unlinks the source movement and deletes the rule", async () => {
+    const t = setup();
+    const { client } = await signedInAs(t, "Ana");
+    const transactionId = await client.mutation(api.transactions.create, {
+      ...RENT,
+      recurrence: MONTHLY,
+    });
+
+    await client.mutation(api.transactions.update, {
+      transactionId,
+      ...RENT,
+      recurrence: null,
+    });
+
+    expect(await getRuleForSource(t, transactionId)).toBeNull();
+    expect((await getTransaction(t, transactionId))?.recurringId).toBeUndefined();
+  });
+
+  it("editing the source movement without touching the recurrence keeps the link", async () => {
+    const t = setup();
+    const { client, sourceId, ruleId } = await sourceAndGenerated(t);
+
+    await client.mutation(api.transactions.update, {
+      transactionId: sourceId,
+      ...RENT,
+      date: Date.UTC(2026, 2, 1),
+      concept: "Lloguer pis",
+    });
+
+    expect(await getTransaction(t, sourceId)).toMatchObject({
+      concept: "Lloguer pis",
+      recurringId: ruleId,
+    });
+  });
+
+  it("editing a generated movement changes only that movement, not the rule", async () => {
+    const t = setup();
+    const { client, ruleId, generatedId } = await sourceAndGenerated(t);
+
+    await client.mutation(api.transactions.update, {
+      transactionId: generatedId,
+      ...RENT,
+      date: Date.UTC(2026, 3, 15),
+      amountCents: 80000,
+    });
+
+    expect(await getTransaction(t, generatedId)).toMatchObject({
+      amountCents: 80000,
+      recurringId: ruleId,
+    });
+    expect(await t.run((ctx) => ctx.db.get(ruleId))).toMatchObject({ amountCents: 75000 });
+  });
+
+  it("generated movements keep their link when the rule is deleted", async () => {
+    const t = setup();
+    const { client, sourceId, ruleId, generatedId } = await sourceAndGenerated(t);
+
+    await client.mutation(api.transactions.update, {
+      transactionId: sourceId,
+      ...RENT,
+      date: Date.UTC(2026, 2, 1),
+      recurrence: null,
+    });
+
+    expect(await t.run((ctx) => ctx.db.get(ruleId))).toBeNull();
+    expect((await getTransaction(t, generatedId))?.recurringId).toBe(ruleId);
+  });
+
+  it("a rule saved before US2.6 links its source movement on the next save", async () => {
+    const t = setup();
+    const { userId, client } = await signedInAs(t, "Ana");
+    // Rule and source as US2.5 left them: no link on the movement.
+    const transactionId = await t.run((ctx) =>
+      ctx.db.insert("transactions", { userId, ...RENT }),
+    );
+    const ruleId = await t.run((ctx) =>
+      ctx.db.insert("recurringTransactions", {
+        userId,
+        sourceTransactionId: transactionId,
+        type: RENT.type,
+        amountCents: RENT.amountCents,
+        category: RENT.category,
+        concept: RENT.concept,
+        ...MONTHLY,
+        lastMaterializedAt: RENT.date,
+      }),
+    );
+
+    await client.mutation(api.transactions.update, {
+      transactionId,
+      ...RENT,
+      recurrence: MONTHLY,
+    });
+
+    expect((await getTransaction(t, transactionId))?.recurringId).toBe(ruleId);
+    expect(await listRules(t)).toHaveLength(1);
   });
 });

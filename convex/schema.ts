@@ -35,6 +35,7 @@ export default defineSchema({
    * Money movements (income or expense) owned by a single user (US2.1).
    * Amounts are always positive cents; `type` says whether it is income or expense.
    * `date` is a Unix timestamp in milliseconds.
+   * recurringId points to the ID of the recurring transaction rule that owns this transaction.
    */
   transactions: defineTable({
     userId: v.id("users"),
@@ -44,6 +45,7 @@ export default defineSchema({
     category: transactionCategoryValidator,
     /** Short label shown in the history list (e.g. "Supermercat"). */
     concept: v.string(),
+    recurringId: v.optional(v.id("recurringTransactions")),
   }).index("by_user_and_date", ["userId", "date"]),
 
   /**

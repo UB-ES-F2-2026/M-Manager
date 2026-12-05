@@ -106,6 +106,7 @@ export const materializeDue = internalMutation({
         category: rule.category,
         concept: rule.concept,
         date: todayMidnight,
+        recurringId: rule._id,
       });
       await ctx.db.patch(rule._id, { lastMaterializedAt: todayMidnight });
       created += 1;
