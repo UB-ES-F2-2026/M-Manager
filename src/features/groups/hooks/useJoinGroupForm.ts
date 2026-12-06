@@ -52,7 +52,7 @@ function isCodedError(data: unknown): data is { code: string; message: string } 
 /** Turns an error from `groups.join` into messages for the form. */
 export function getJoinGroupErrors(error: unknown): JoinGroupErrors {
   if (error instanceof ConvexError && isCodedError(error.data)) {
-    if (error.data.code === "INVALID_CODE") {
+    if (error.data.code === "INVALID_CODE" || error.data.code === "GROUP_CLOSED") {
       return { codeError: error.data.message };
     }
   }

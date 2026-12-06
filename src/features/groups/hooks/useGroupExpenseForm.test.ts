@@ -9,6 +9,7 @@ import { groupPath, newGroupExpensePath } from "../groupExpensePaths";
 import { memberLabel } from "../memberLabel";
 import {
   getGroupExpenseErrors,
+  GROUP_CLOSED_ALERT,
   initialGroupExpenseFields,
   INVALID_AMOUNT_FORMAT_MESSAGE,
   INVALID_PERCENTAGE_FORMAT_MESSAGE,
@@ -234,6 +235,11 @@ describe("getGroupExpenseErrors", () => {
   ])("puts %s under the %s field", (code, field) => {
     const error = new ConvexError({ code, message: "Missatge" });
     expect(getGroupExpenseErrors(error)).toEqual({ fieldErrors: { [field]: "Missatge" } });
+  });
+
+  it("shows the closed group alert when the Admin closed it meanwhile (US4.4)", () => {
+    const error = new ConvexError({ code: "GROUP_CLOSED", message: "Aquest grup està tancat." });
+    expect(getGroupExpenseErrors(error)).toEqual({ fieldErrors: {}, alert: GROUP_CLOSED_ALERT });
   });
 
   it("shows the not found alert for a group the user cannot see", () => {
