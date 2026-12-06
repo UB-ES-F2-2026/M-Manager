@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import RedirectIfSignedIn from "./features/auth/components/RedirectIfSignedIn";
 import RequireSession from "./features/auth/components/RequireSession";
+import AccountPage from "./features/auth/pages/AccountPage";
 import HomePage from "./features/auth/pages/HomePage";
 import LoginPage from "./features/auth/pages/LoginPage";
 import RegisterPage from "./features/auth/pages/RegisterPage";
@@ -26,6 +27,14 @@ export default function App() {
         element={
           <RequireSession>
             <HomePage />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/account"
+        element={
+          <RequireSession>
+            <AccountPage />
           </RequireSession>
         }
       />
