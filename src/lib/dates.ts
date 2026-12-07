@@ -9,6 +9,17 @@ const LONG_DATE = new Intl.DateTimeFormat(LOCALE, {
 
 const SHORT_DATE = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" });
 
+const FULL_DATE = new Intl.DateTimeFormat(LOCALE, {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+/** "6 de desembre del 2026": day, month and year. */
+export function formatFullDate(timestampMs: number): string {
+  return FULL_DATE.format(timestampMs);
+}
+
 /** "Diumenge, 18 d’octubre": weekday, day and month with a capital letter. */
 export function formatLongDate(timestampMs: number): string {
   const text = LONG_DATE.format(timestampMs);

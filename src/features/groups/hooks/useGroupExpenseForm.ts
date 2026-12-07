@@ -22,6 +22,12 @@ export const MISSING_PAYER_MESSAGE = "Tria qui ha pagat.";
 /** Same text as the backend check in convex/groups.ts. */
 export const NO_PARTICIPANTS_MESSAGE = "Cal almenys un participant.";
 
+/** The Admin closed the group while the form was open (US4.4). */
+export const GROUP_CLOSED_ALERT: FormAlertMessage = {
+  title: "Aquest grup està tancat.",
+  description: "Ja no s'hi poden afegir despeses.",
+};
+
 /** Shown when the group does not exist or the user is not a member. */
 export const NOT_FOUND_ALERT: FormAlertMessage = {
   title: "No s'ha trobat el grup",
@@ -296,6 +302,9 @@ export function getGroupExpenseErrors(error: unknown): GroupExpenseErrors {
   if (error instanceof ConvexError && isCodedError(error.data)) {
     if (error.data.code === "NOT_FOUND") {
       return { fieldErrors: {}, alert: NOT_FOUND_ALERT };
+    }
+    if (error.data.code === "GROUP_CLOSED") {
+      return { fieldErrors: {}, alert: GROUP_CLOSED_ALERT };
     }
     const field = FIELD_BY_ERROR_CODE[error.data.code];
     if (field) {

@@ -47,6 +47,18 @@ describe("attemptSettleDebt", () => {
     );
   });
 
+  it("returns the backend message when the group was closed meanwhile (US4.4)", async () => {
+    const settleDebt = vi
+      .fn()
+      .mockRejectedValue(
+        new ConvexError({ code: "GROUP_CLOSED", message: "Aquest grup està tancat." }),
+      );
+
+    await expect(attemptSettleDebt(settleDebt, "group-1", transfer)).resolves.toBe(
+      "Aquest grup està tancat.",
+    );
+  });
+
   it("returns a generic message for other backend errors", async () => {
     const settleDebt = vi
       .fn()
