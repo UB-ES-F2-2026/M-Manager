@@ -3,9 +3,12 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import {
   buildHistoryQueryArgs,
   EMPTY_HISTORY_FILTERS,
+  filterByKind,
   groupTransactionsByDay,
   hasActiveFilters,
   INVALID_RANGE_MESSAGE,
+  isRecurringTransaction,
+  MOVEMENT_KIND_OPTIONS,
   parseDayInput,
   type Transaction,
 } from "./useTransactionHistory";
@@ -123,5 +126,55 @@ describe("hasActiveFilters", () => {
     expect(hasActiveFilters(EMPTY_HISTORY_FILTERS)).toBe(false);
     expect(hasActiveFilters({ ...EMPTY_HISTORY_FILTERS, from: "2026-11-01" })).toBe(true);
     expect(hasActiveFilters({ ...EMPTY_HISTORY_FILTERS, category: "salary" })).toBe(true);
+    expect(hasActiveFilters({ ...EMPTY_HISTORY_FILTERS, kind: "recurring" })).toBe(true);
+    expect(hasActiveFilters({ ...EMPTY_HISTORY_FILTERS, kind: "oneOff" })).toBe(true);
+  });
+});
+
+describe("movement kind filter (US2.6)", () => {
+  const recurringId = "rule1" as Id<"recurringTransactions">;
+  const netflix = transaction(new Date(2026, 11, 7, 9, 0), { recurringId });
+  const groceries = transaction(new Date(2026, 11, 7, 8, 0));
+  const salary = transaction(new Date(2026, 11, 6, 9, 0), { type: "income", recurringId });
+  const cinema = transaction(new Date(2026, 11, 6, 8, 0), { category: "leisure" });
+  const history = [netflix, groceries, salary, cinema];
+
+  it("offers «Tots» first, then only recurring and only one-off", () => {
+    expect(MOVEMENT_KIND_OPTIONS.map((option) => option.label)).toEqual([
+      "Tots",
+      "Només recurrents",
+      "Només puntuals",
+    ]);
+    expect(EMPTY_HISTORY_FILTERS.kind).toBe("all");
+  });
+
+  it("counts a movement as recurring only when it is linked to a recurring payment", () => {
+    expect(isRecurringTransaction(netflix)).toBe(true);
+    expect(isRecurringTransaction(groceries)).toBe(false);
+  });
+
+  it("keeps every movement with «Tots»", () => {
+    expect(filterByKind(history, "all")).toEqual(history);
+  });
+
+  it("keeps only the recurring movements, in order", () => {
+    expect(filterByKind(history, "recurring")).toEqual([netflix, salary]);
+  });
+
+  it("keeps only the one-off movements, in order", () => {
+    expect(filterByKind(history, "oneOff")).toEqual([groceries, cinema]);
+  });
+
+  it("does not send the kind to the backend", () => {
+    expect(buildHistoryQueryArgs({ ...EMPTY_HISTORY_FILTERS, kind: "recurring" })).toEqual({
+      args: {},
+    });
+  });
+
+  it("leaves no empty days after filtering", () => {
+    const days = groupTransactionsByDay(filterByKind([netflix, cinema], "recurring"));
+    expect(days).toEqual([
+      { dayStartMs: new Date(2026, 11, 7).getTime(), transactions: [netflix] },
+    ]);
   });
 });

@@ -2,11 +2,12 @@ import { Link } from "react-router-dom";
 import { IncomeIcon, TransferIcon } from "../../../components/ui/icons";
 import { formatSignedMoney } from "../../../lib/money";
 import { CATEGORY_LABELS } from "../categoryLabels";
-import type { Transaction } from "../hooks/useTransactionHistory";
+import { isRecurringTransaction, type Transaction } from "../hooks/useTransactionHistory";
 import { transactionEditPath } from "../transactionEditPath";
 
 /**
  * One row of the history: concept, category and signed amount (income green, expenses red).
+ * Recurring movements add «Recurrent», like «Pròxims pagaments» (US2.6).
  * The row opens the edit screen, where the transaction can also be deleted (US2.2).
  */
 export default function TransactionHistoryItem({ transaction }: { transaction: Transaction }) {
@@ -28,7 +29,15 @@ export default function TransactionHistoryItem({ transaction }: { transaction: T
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium text-slate-900">{transaction.concept}</p>
-          <p className="text-xs text-slate-500">{CATEGORY_LABELS[transaction.category]}</p>
+          <p className="text-xs text-slate-500">
+            {CATEGORY_LABELS[transaction.category]}
+            {isRecurringTransaction(transaction) && (
+              <>
+                {" · "}
+                <span className="text-primary">Recurrent</span>
+              </>
+            )}
+          </p>
         </div>
         <p className={`font-semibold ${isIncome ? "text-success" : "text-danger"}`}>
           {formatSignedMoney(transaction.amountCents, transaction.type)}
