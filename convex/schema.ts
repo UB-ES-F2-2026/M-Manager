@@ -54,9 +54,7 @@ export default defineSchema({
      * saved before US3.5, have none and change no balance.
      */
     accountId: v.optional(v.id("assets")),
-  })
-    .index("by_user_and_date", ["userId", "date"])
-    .index("by_account_and_date", ["accountId", "date"]),
+  }).index("by_user_and_date", ["userId", "date"]).index("by_account_and_date", ["accountId", "date"]),
 
   /**
    * Recurrence rule for a movement (US2.5).
