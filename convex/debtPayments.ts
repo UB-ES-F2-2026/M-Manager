@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { mutation } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { LIQUID_ASSET_TYPES } from "./lib/assetTypes";
 import { requireAuthUserId } from "./lib/auth";
 import { requireOwnedDocument } from "./lib/ownership";
@@ -110,5 +110,54 @@ export const record = mutation({
     });
 
     return paymentId;
+  },
+});
+
+/**
+ * Payments of one of the caller's debts, newest first, for the history on the
+ * debt's edit screen (US3.4): «{data} · {import} · {compte}». Each payment
+ * carries the name of the account it came from (`accountName`, null if that
+ * account was deleted).
+ *
+ * Takes the id as a string because it comes from the URL, like
+ * `netWorth.getDebt`, so the screen can ask for both at once. Returns null
+ * when the id is malformed or the debt is missing or another user's, so the
+ * screen does not break if the debt is deleted while it is open.
+ */
+export const listForDebt = query({
+  args: { debtId: v.string() },
+  handler: async (ctx, { debtId }) => {
+    const userId = await requireAuthUserId(ctx);
+    const id = ctx.db.normalizeId("debts", debtId);
+    if (id === null) {
+      return null;
+    }
+    const debt = await ctx.db.get(id);
+    if (debt === null || debt.userId !== userId) {
+      return null;
+    }
+
+    const payments = await ctx.db
+      .query("debtPayments")
+      .withIndex("by_debt_and_date", (q) => q.eq("debtId", id))
+      .order("desc")
+      .collect();
+
+    // A debt is usually paid from one or two accounts: read each name once.
+    const accountNames = new Map<string, string | null>();
+    for (const payment of payments) {
+      if (!accountNames.has(payment.accountId)) {
+        const account = await ctx.db.get(payment.accountId);
+        accountNames.set(payment.accountId, account?.name ?? null);
+      }
+    }
+
+    return payments.map((payment) => ({
+      _id: payment._id,
+      date: payment.date,
+      amountCents: payment.amountCents,
+      accountId: payment.accountId,
+      accountName: accountNames.get(payment.accountId) ?? null,
+    }));
   },
 });
