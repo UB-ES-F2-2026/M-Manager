@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import { LIQUID_ASSET_TYPES, assetTypeValidator } from "./lib/assetTypes";
 import { requireAuthUserId } from "./lib/auth";
@@ -86,9 +86,33 @@ function assertDueDate(dueDate: number): void {
   }
 }
 
+/** What a debt has been paid so far: the sum of its payments (US3.4). */
+async function paidCentsOf(ctx: QueryCtx, debtId: Id<"debts">): Promise<number> {
+  const payments = await ctx.db
+    .query("debtPayments")
+    .withIndex("by_debt_and_date", (q) => q.eq("debtId", debtId))
+    .collect();
+  return payments.reduce((total, payment) => total + payment.amountCents, 0);
+}
+
+/**
+ * Adds `paidCents` to each debt, for its progress bar (US3.4). The initial
+ * amount is not stored: it is `paidCents + amountCents` (paid + still pending),
+ * so progress = `paidCents / (paidCents + amountCents)`.
+ */
+async function withPaidCents<T extends Doc<"debts">>(
+  ctx: QueryCtx,
+  debts: T[],
+): Promise<(T & { paidCents: number })[]> {
+  return Promise.all(
+    debts.map(async (debt) => ({ ...debt, paidCents: await paidCentsOf(ctx, debt._id) })),
+  );
+}
+
 /**
  * Lists the signed-in user's assets and debts (US3.2).
- * Paid-off debts are left out (US3.4 AC4).
+ * Paid-off debts are left out (US3.4 AC4): see `listPaidOff`.
+ * Each debt carries `paidCents` for its progress bar (US3.4).
  */
 export const list = query({
   args: {},
@@ -107,7 +131,33 @@ export const list = query({
         .collect()
     ).filter((debt) => debt.paidOffAt === undefined);
 
-    return { assets, debts };
+    return { assets, debts: await withPaidCents(ctx, debts) };
+  },
+});
+
+/**
+ * The signed-in user's paid-off debts, for «Deutes liquidats» (US3.4):
+ * «Liquidat el {data}» from `paidOffAt`, most recently paid off first.
+ * Each debt carries `paidCents`, the sum of its payments; it can be 0 when the
+ * debt was paid off by editing its amount to 0, without any payment.
+ */
+export const listPaidOff = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireAuthUserId(ctx);
+
+    const debts = (
+      await ctx.db
+        .query("debts")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect()
+    )
+      .filter(
+        (debt): debt is Doc<"debts"> & { paidOffAt: number } => debt.paidOffAt !== undefined,
+      )
+      .sort((a, b) => b.paidOffAt - a.paidOffAt);
+
+    return withPaidCents(ctx, debts);
   },
 });
 
