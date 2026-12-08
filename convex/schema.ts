@@ -13,7 +13,8 @@ import { transactionCategoryValidator } from "./lib/transactionCategories";
  * Auth tables + user profile fields (name, email) + transactions (US2.1)
  * + assets and debts (US3.2) + recurring movement rules (US2.5) + budgets (US3.1)
  * + groups and their members (US4.1) + shared group expenses (US4.2)
- * + settlements between members (US4.3) + closed groups (US4.4).
+ * + settlements between members (US4.3) + closed groups (US4.4)
+ * + transfers between the user's own accounts (US3.6).
  */
 export default defineSchema({
   ...authTables,
@@ -82,6 +83,30 @@ export default defineSchema({
     type: assetTypeValidator,
     amountCents: v.number(),
   }).index("by_user", ["userId"]),
+
+  /**
+   * Money moved between two of the user's own accounts (US3.6).
+   * Both accounts are assets of type `bankAccount` or `cash`, and different.
+   * The origin loses `amountCents` (positive integer) and the destination gains
+   * it, in the same mutation. It is neither income nor expense: it does not
+   * count in «Estalvi del mes» nor in budgets, and net worth does not change.
+   * `date` is chosen by the user, in ms. `concept` is trimmed, 1–80 characters
+   * («Transferència» when the user leaves it empty).
+   * `by_user_and_date` lists the user's transfers in the history; the two
+   * account indexes serve the «Compte» filter, where a transfer appears in
+   * both accounts, and tell whether an account has any transfer.
+   */
+  transfers: defineTable({
+    userId: v.id("users"),
+    fromAccountId: v.id("assets"),
+    toAccountId: v.id("assets"),
+    amountCents: v.number(),
+    date: v.number(),
+    concept: v.string(),
+  })
+    .index("by_user_and_date", ["userId", "date"])
+    .index("by_from_account_and_date", ["fromAccountId", "date"])
+    .index("by_to_account_and_date", ["toAccountId", "date"]),
 
   /**
    * User-owned debts that reduce net worth (US3.2).
