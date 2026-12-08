@@ -9,12 +9,14 @@ type NetWorthErrorCode =
   | "INVALID_AMOUNT"
   | "INVALID_NAME"
   | "INVALID_CONCEPT"
-  | "INVALID_DUE_DATE";
+  | "INVALID_DUE_DATE"
+  | "DEBT_HAS_PAYMENTS";
 
 /** Cap for asset names and debt concepts shown in the UI. */
 export const MAX_LABEL_LENGTH = 80;
 
 const AMOUNT_MESSAGE = "L'import ha de ser més gran que zero.";
+const DEBT_AMOUNT_MESSAGE = "L'import no pot ser negatiu.";
 
 function throwNetWorthError(code: NetWorthErrorCode, message: string): never {
   throw new ConvexError({ code, message });
@@ -24,6 +26,16 @@ function throwNetWorthError(code: NetWorthErrorCode, message: string): never {
 function assertPositiveAmountCents(amountCents: number): void {
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
     throwNetWorthError("INVALID_AMOUNT", AMOUNT_MESSAGE);
+  }
+}
+
+/**
+ * Debt amounts when editing (US3.4): integer cents ≥ 0. Unlike
+ * `assertPositiveAmountCents`, 0 is allowed, because it pays the debt off.
+ */
+function assertDebtAmountCents(amountCents: number): void {
+  if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
+    throwNetWorthError("INVALID_AMOUNT", DEBT_AMOUNT_MESSAGE);
   }
 }
 
@@ -261,7 +273,16 @@ export const createDebt = mutation({
   },
 });
 
-/** Updates an owned debt (US3.2 AC3). */
+/**
+ * Updates an owned debt (US3.2 AC3). `amountCents` is what is still pending
+ * and may be 0 (US3.4), which decides `paidOffAt`:
+ * - pending → 0: the debt is paid off now (`paidOffAt` = `Date.now()`).
+ * - paid off → 0: it stays paid off and keeps its `paidOffAt`.
+ * - paid off → more than 0: it is pending again (`paidOffAt` is removed).
+ * - pending → more than 0: it stays pending.
+ * Editing never moves money from any account: only a payment
+ * (`debtPayments.record`) does.
+ */
 export const updateDebt = mutation({
   args: {
     debtId: v.id("debts"),
@@ -271,25 +292,34 @@ export const updateDebt = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await requireAuthUserId(ctx);
-    await requireOwnedDocument(
+    const debt = await requireOwnedDocument(
       ctx,
       userId,
       args.debtId,
       "No s'ha trobat aquest deute.",
     );
     const concept = assertConcept(args.concept);
-    assertPositiveAmountCents(args.amountCents);
     assertDueDate(args.dueDate);
+    assertDebtAmountCents(args.amountCents);
 
+    // `undefined` removes the field in a patch: that is how a debt reopens.
+    let paidOffAt: number | undefined;
+    if (args.amountCents === 0) {
+      paidOffAt = debt.paidOffAt ?? Date.now();
+    }
     await ctx.db.patch(args.debtId, {
       concept,
       amountCents: args.amountCents,
       dueDate: args.dueDate,
+      paidOffAt,
     });
   },
 });
 
-/** Deletes an owned debt (US3.2 AC3). */
+/**
+ * Deletes an owned debt (US3.2 AC3). A debt with any payment cannot be
+ * deleted (`DEBT_HAS_PAYMENTS`), so its payment history is kept (US3.4).
+ */
 export const removeDebt = mutation({
   args: { debtId: v.id("debts") },
   handler: async (ctx, args) => {
@@ -300,6 +330,16 @@ export const removeDebt = mutation({
       args.debtId,
       "No s'ha trobat aquest deute.",
     );
+    const payment = await ctx.db
+      .query("debtPayments")
+      .withIndex("by_debt_and_date", (q) => q.eq("debtId", args.debtId))
+      .first();
+    if (payment !== null) {
+      throwNetWorthError(
+        "DEBT_HAS_PAYMENTS",
+        "Aquest deute té pagaments i no es pot esborrar.",
+      );
+    }
     await ctx.db.delete(args.debtId);
   },
 });

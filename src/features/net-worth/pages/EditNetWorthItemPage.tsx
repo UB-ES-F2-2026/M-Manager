@@ -85,6 +85,7 @@ function EditNetWorthItemForm({ item, onDeleted }: { item: NetWorthItem; onDelet
           fieldErrors={fieldErrors}
           disabled={isSubmitting}
           setField={setField}
+          isEditing
         />
 
         <Button type="submit" loading={isSubmitting} className="mt-2">

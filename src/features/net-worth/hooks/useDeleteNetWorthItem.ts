@@ -19,19 +19,29 @@ export type NetWorthRemovers = {
   removeDebt: (args: { debtId: Id<"debts"> }) => Promise<unknown>;
 };
 
-function isNotFoundError(
+/**
+ * Errors whose backend message is shown as is, because retrying will not
+ * help: the item no longer exists, or it is a debt with payments (US3.4).
+ */
+const SHOWN_ERROR_CODES = ["NOT_FOUND", "DEBT_HAS_PAYMENTS"] as const;
+
+function isShownDeleteError(
   error: unknown,
-): error is ConvexError<{ code: "NOT_FOUND"; message: string }> {
+): error is ConvexError<{ code: string; message: string }> {
   return (
     error instanceof ConvexError &&
     typeof error.data === "object" &&
     error.data !== null &&
-    error.data.code === "NOT_FOUND" &&
+    (SHOWN_ERROR_CODES as readonly string[]).includes(error.data.code) &&
     typeof error.data.message === "string"
   );
 }
 
-/** Deletes the asset or debt. Returns null on success or the message to show. */
+/**
+ * Deletes the asset or debt. Returns null on success or the message to show:
+ * the backend's for a missing item or a debt with payments (US3.4), and a
+ * generic "try again" for anything else.
+ */
 export async function attemptDeleteNetWorthItem(
   removers: NetWorthRemovers,
   target: NetWorthDeleteTarget,
@@ -44,7 +54,7 @@ export async function attemptDeleteNetWorthItem(
     }
     return null;
   } catch (error) {
-    if (isNotFoundError(error)) {
+    if (isShownDeleteError(error)) {
       return error.data.message;
     }
     return DELETE_ERROR_MESSAGES[target.kind];
