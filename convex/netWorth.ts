@@ -74,7 +74,10 @@ function assertDueDate(dueDate: number): void {
   }
 }
 
-/** Lists the signed-in user's assets and debts (US3.2). */
+/**
+ * Lists the signed-in user's assets and debts (US3.2).
+ * Paid-off debts are left out (US3.4 AC4).
+ */
 export const list = query({
   args: {},
   handler: async (ctx) => {
@@ -85,10 +88,12 @@ export const list = query({
       .withIndex("by_user", (q) => q.eq("userId", userId))
       .collect();
 
-    const debts = await ctx.db
-      .query("debts")
-      .withIndex("by_user_and_dueDate", (q) => q.eq("userId", userId))
-      .collect();
+    const debts = (
+      await ctx.db
+        .query("debts")
+        .withIndex("by_user_and_dueDate", (q) => q.eq("userId", userId))
+        .collect()
+    ).filter((debt) => debt.paidOffAt === undefined);
 
     return { assets, debts };
   },
@@ -96,7 +101,8 @@ export const list = query({
 
 /**
  * Net worth and liquidity of the signed-in user (US3.3).
- * - `netWorthCents` = all assets − all debts. Can be negative.
+ * - `netWorthCents` = all assets − pending debts. Can be negative.
+ *   Paid-off debts are left out (US3.4 AC4).
  * - `liquidityCents` = assets of a liquid type (bank accounts and cash).
  * With no assets or debts both are 0. Being a query, the home card
  * updates on its own when an asset or a debt changes.
@@ -127,6 +133,9 @@ export const summary = query({
 
     let debtsCents = 0;
     for (const debt of debts) {
+      if (debt.paidOffAt !== undefined) {
+        continue;
+      }
       debtsCents += debt.amountCents;
     }
 
