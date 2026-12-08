@@ -13,7 +13,8 @@ import { transactionCategoryValidator } from "./lib/transactionCategories";
  * Auth tables + user profile fields (name, email) + transactions (US2.1)
  * + assets and debts (US3.2) + recurring movement rules (US2.5) + budgets (US3.1)
  * + groups and their members (US4.1) + shared group expenses (US4.2)
- * + settlements between members (US4.3) + closed groups (US4.4).
+ * + settlements between members (US4.3) + closed groups (US4.4)
+ * + the account each movement uses (US3.5).
  */
 export default defineSchema({
   ...authTables,
@@ -35,6 +36,8 @@ export default defineSchema({
    * Money movements (income or expense) owned by a single user (US2.1).
    * Amounts are always positive cents; `type` says whether it is income or expense.
    * `date` is a Unix timestamp in milliseconds.
+   * `by_account_and_date` lists an account's movements by date (the «Compte»
+   * filter in the history) and tells whether an account has any movement (US3.5).
    */
   transactions: defineTable({
     userId: v.id("users"),
@@ -44,7 +47,16 @@ export default defineSchema({
     category: transactionCategoryValidator,
     /** Short label shown in the history list (e.g. "Supermercat"). */
     concept: v.string(),
-  }).index("by_user_and_date", ["userId", "date"]),
+    /**
+     * Bank account or cash the money goes out of or into (US3.5): an asset of
+     * type `bankAccount` or `cash`. An expense lowers its balance and an income
+     * raises it. Optional: «Sense compte» movements, including every movement
+     * saved before US3.5, have none and change no balance.
+     */
+    accountId: v.optional(v.id("assets")),
+  })
+    .index("by_user_and_date", ["userId", "date"])
+    .index("by_account_and_date", ["accountId", "date"]),
 
   /**
    * Recurrence rule for a movement (US2.5).
