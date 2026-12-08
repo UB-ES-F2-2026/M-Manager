@@ -42,6 +42,25 @@ async function requireRuleForAction(
 }
 
 /**
+ * What the screens get from a rule (US2.6): its payment data and its state,
+ * already resolved (never undefined). Shared by `get` and `list`.
+ */
+function toRecurringView(rule: Doc<"recurringTransactions">) {
+  return {
+    _id: rule._id,
+    sourceTransactionId: rule.sourceTransactionId,
+    type: rule.type,
+    amountCents: rule.amountCents,
+    category: rule.category,
+    concept: rule.concept,
+    frequency: rule.frequency,
+    dayOfMonth: rule.dayOfMonth,
+    monthOfYear: rule.monthOfYear,
+    status: ruleStatus(rule),
+  };
+}
+
+/**
  * Recurrence rule linked to a transaction, for the edit form (US2.5 AC1).
  * Returns null when there is no rule, the id is bad, or it is not the caller's.
  */
@@ -91,18 +110,29 @@ export const get = query({
       return null;
     }
 
-    return {
-      _id: rule._id,
-      sourceTransactionId: rule.sourceTransactionId,
-      type: rule.type,
-      amountCents: rule.amountCents,
-      category: rule.category,
-      concept: rule.concept,
-      frequency: rule.frequency,
-      dayOfMonth: rule.dayOfMonth,
-      monthOfYear: rule.monthOfYear,
-      status: ruleStatus(rule),
-    };
+    return toRecurringView(rule);
+  },
+});
+
+/**
+ * All the caller's recurring payments, for «Moviments recurrents» (US2.6):
+ * active, paused and finished, each with its `status` already resolved, so
+ * the screen can group them by state. Sorted by concept (Catalan order).
+ * Same shape as `get`.
+ */
+export const list = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireAuthUserId(ctx);
+
+    const rules = await ctx.db
+      .query("recurringTransactions")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+
+    return rules
+      .map(toRecurringView)
+      .sort((a, b) => a.concept.localeCompare(b.concept, "ca"));
   },
 });
 
