@@ -87,7 +87,13 @@ describe("US4.1 AC1 · crear un grup", () => {
 
     const myGroups = await ana.client.query(api.groups.listMine, {});
     expect(myGroups).toEqual([
-      { _id: groupId, name: "Viatge a Roma", description: "Estiu 2027", role: "owner" },
+      {
+        _id: groupId,
+        name: "Viatge a Roma",
+        description: "Estiu 2027",
+        role: "owner",
+        closedAt: null,
+      },
     ]);
 
     const detail = await ana.client.query(api.groups.get, { groupId });
@@ -176,7 +182,7 @@ describe("US4.1 AC3 · unir-se a un grup amb el codi", () => {
     expect(result).toEqual({ groupId, alreadyMember: false });
 
     expect(await bert.client.query(api.groups.listMine, {})).toEqual([
-      { _id: groupId, name: "Viatge a Roma", description: "", role: "member" },
+      { _id: groupId, name: "Viatge a Roma", description: "", role: "member", closedAt: null },
     ]);
     const seenByAna = await ana.client.query(api.groups.get, { groupId });
     const seenByBert = await bert.client.query(api.groups.get, { groupId });
