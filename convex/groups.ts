@@ -368,6 +368,9 @@ function assertParticipants(participants: Id<"users">[], memberIds: Set<string>)
   }
 }
 
+/** Name shown for a payer whose account was deleted (US1.3). */
+export const DELETED_ACCOUNT_NAME = "Compte eliminat";
+
 /**
  * History of a group's expenses for /groups/:groupId (US4.2), most recent
  * first. Each row has what the list shows: concept, amount, who paid, how
@@ -392,7 +395,7 @@ export const listExpenses = query({
     const payerNames = new Map<Id<"users">, string>();
     for (const payerId of new Set(expenses.map((expense) => expense.paidBy))) {
       const payer = await ctx.db.get(payerId);
-      payerNames.set(payerId, payer?.name ?? "");
+      payerNames.set(payerId, payer === null ? DELETED_ACCOUNT_NAME : (payer.name ?? ""));
     }
 
     return expenses.map((expense) => ({
@@ -586,3 +589,87 @@ export const leave = mutation({
     return null;
   },
 });
+
+/**
+ * Names of the open groups where the user's balance is not 0, sorted by name.
+ * Deleting the account (US1.3) is blocked while there is any, like leaving a
+ * group (US4.4). Closed groups never count: everyone was «En pau» to close them.
+ */
+export async function openGroupsWithPendingBalance(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+): Promise<string[]> {
+  const memberships = await ctx.db
+    .query("groupMembers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  const names: string[] = [];
+  for (const membership of memberships) {
+    const group = await ctx.db.get(membership.groupId);
+    if (group === null || group.closedAt !== undefined) {
+      continue;
+    }
+    const { balances } = await loadBalances(ctx, group._id);
+    const myBalance = balances.find((balance) => balance.userId === userId)?.balanceCents ?? 0;
+    if (myBalance !== 0) {
+      names.push(group.name);
+    }
+  }
+  return names.sort((a, b) => a.localeCompare(b, "ca"));
+}
+
+/**
+ * Takes a user out of every group when they delete the account (US1.3).
+ * - If they were the only member, the group is deleted with its expenses and
+ *   settlements.
+ * - Otherwise their membership goes away and, if they were the Admin, the
+ *   oldest remaining member becomes the Admin.
+ * The group's expenses and settlements are kept, so the others' balances do
+ * not change; the history shows the payer as «Compte eliminat».
+ * The caller checks first that the user has no pending balance in open groups.
+ */
+export async function removeUserFromAllGroups(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+): Promise<void> {
+  const memberships = await ctx.db
+    .query("groupMembers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  for (const membership of memberships) {
+    const groupId = membership.groupId;
+    await ctx.db.delete(membership._id);
+
+    const others = await ctx.db
+      .query("groupMembers")
+      .withIndex("by_group_and_user", (q) => q.eq("groupId", groupId))
+      .collect();
+    if (others.length === 0) {
+      await deleteGroupWithHistory(ctx, groupId);
+      continue;
+    }
+    if (membership.role === "owner") {
+      const oldest = others.reduce((a, b) => (b._creationTime < a._creationTime ? b : a));
+      await ctx.db.patch(oldest._id, { role: "owner" });
+    }
+  }
+}
+
+/** Deletes a group that has no members left, with its expenses and settlements. */
+async function deleteGroupWithHistory(ctx: MutationCtx, groupId: Id<"groups">): Promise<void> {
+  const expenses = await ctx.db
+    .query("groupExpenses")
+    .withIndex("by_group", (q) => q.eq("groupId", groupId))
+    .collect();
+  for (const expense of expenses) {
+    await ctx.db.delete(expense._id);
+  }
+  const settlements = await ctx.db
+    .query("groupSettlements")
+    .withIndex("by_group", (q) => q.eq("groupId", groupId))
+    .collect();
+  for (const settlement of settlements) {
+    await ctx.db.delete(settlement._id);
+  }
+  await ctx.db.delete(groupId);
+}
