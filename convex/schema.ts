@@ -174,7 +174,10 @@ export default defineSchema({
    * `fromUserId` pays `amountCents` (positive integer) to `toUserId`; both are
    * members and different. Any member can record it: `recordedBy` is who did.
    * Not shown in the expense history. The date is `_creationTime`.
-   * `by_group` reads a group's settlements to compute its balances.
+   * Balances count a settlement from the moment it is recorded; the account
+   * fields and `confirmation` (US4.5) only move account balances.
+   * `by_group` reads a group's settlements to compute its balances and the
+   * creditor's «Pagaments per confirmar».
    */
   groupSettlements: defineTable({
     groupId: v.id("groups"),
@@ -182,5 +185,25 @@ export default defineSchema({
     toUserId: v.id("users"),
     amountCents: v.number(),
     recordedBy: v.id("users"),
+    /**
+     * Debtor's account the money left (US4.5): an asset of type `bankAccount`
+     * or `cash`, lowered by `amountCents` when the settlement is recorded.
+     * Missing means «Sense compte», including every settlement recorded by
+     * another member and every one saved before US4.5.
+     */
+    fromAccountId: v.optional(v.id("assets")),
+    /**
+     * Whether the creditor has confirmed the money arrived (US4.5): "pending"
+     * shows in their «Pagaments per confirmar»; "confirmed" no longer does.
+     * Missing means the settlement is from before US4.5 and has nothing to
+     * confirm.
+     */
+    confirmation: v.optional(v.union(v.literal("pending"), v.literal("confirmed"))),
+    /**
+     * Creditor's account the money arrived at, chosen when confirming (US4.5),
+     * raised by `amountCents` at that moment. Missing while pending and when
+     * the creditor confirms with «Sense compte».
+     */
+    toAccountId: v.optional(v.id("assets")),
   }).index("by_group", ["groupId"]),
 });
