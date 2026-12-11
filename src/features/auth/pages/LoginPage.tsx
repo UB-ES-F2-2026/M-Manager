@@ -1,8 +1,12 @@
 import { Link, useLocation } from "react-router-dom";
+import { ACCOUNT_DELETED_NOTICE, isAccountDeletedState } from "../accountDeletedNotice";
 import BrandLogo from "../components/BrandLogo";
 import LoginForm from "../components/LoginForm";
 
-/** US1.2: login screen (email and password). Route: /login */
+/**
+ * US1.2: login screen (email and password). Route: /login
+ * US1.3: after deleting the account it says «El teu compte s'ha eliminat.».
+ */
 export default function LoginPage() {
   const location = useLocation();
 
@@ -17,6 +21,15 @@ export default function LoginPage() {
             Accedeix per veure i gestionar tots els teus comptes.
           </p>
         </header>
+
+        {isAccountDeletedState(location.state) && (
+          <p
+            role="status"
+            className="rounded-lg border border-success bg-green-50 px-3 py-2.5 text-sm text-slate-900"
+          >
+            {ACCOUNT_DELETED_NOTICE}
+          </p>
+        )}
 
         <LoginForm />
 
