@@ -70,6 +70,11 @@ export default defineSchema({
     amountCents: v.number(),
     category: transactionCategoryValidator,
     concept: v.string(),
+    /**
+     * Account of the source movement (US3.5); each generated movement uses it.
+     * Missing means «Sense compte».
+     */
+    accountId: v.optional(v.id("assets")),
     frequency: recurrenceFrequencyValidator,
     /** Payment day of the month (1–28). */
     dayOfMonth: v.number(),

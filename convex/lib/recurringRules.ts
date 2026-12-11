@@ -10,6 +10,7 @@ type TransactionSnapshot = {
   amountCents: number;
   category: Doc<"transactions">["category"];
   concept: string;
+  accountId?: Id<"assets">;
 };
 
 /** Loads the recurrence rule linked to a source transaction, if any. */
@@ -54,6 +55,7 @@ export async function upsertRuleForTransaction(
     amountCents: args.snapshot.amountCents,
     category: args.snapshot.category,
     concept: args.snapshot.concept,
+    accountId: args.snapshot.accountId,
     frequency: recurrence.frequency,
     dayOfMonth: recurrence.dayOfMonth,
     monthOfYear: recurrence.monthOfYear,
@@ -82,8 +84,8 @@ export async function deleteRuleForSourceTransaction(
 }
 
 /**
- * Keeps amount/type/concept/category on an existing rule in sync when the
- * source transaction is edited without changing the recurrence toggle.
+ * Keeps amount/type/concept/category/account on an existing rule in sync when
+ * the source transaction is edited without changing the recurrence toggle.
  */
 export async function syncRuleSnapshotForTransaction(
   ctx: MutationCtx,
@@ -99,5 +101,6 @@ export async function syncRuleSnapshotForTransaction(
     amountCents: snapshot.amountCents,
     category: snapshot.category,
     concept: snapshot.concept,
+    accountId: snapshot.accountId,
   });
 }
