@@ -17,6 +17,7 @@ import BudgetsPage from "./features/budgets/pages/BudgetsPage";
 import EditTransactionPage from "./features/transactions/pages/EditTransactionPage";
 import NewTransactionPage from "./features/transactions/pages/NewTransactionPage";
 import TransactionHistoryPage from "./features/transactions/pages/TransactionHistoryPage";
+import NewTransferPage from "./features/transfers/pages/NewTransferPage";
 
 export default function App() {
   return (
@@ -154,6 +155,14 @@ export default function App() {
         element={
           <RequireSession>
             <NewGroupExpensePage />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/transfers/new"
+        element={
+          <RequireSession>
+            <NewTransferPage />
           </RequireSession>
         }
       />
