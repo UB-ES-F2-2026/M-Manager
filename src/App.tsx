@@ -14,6 +14,7 @@ import NewGroupPage from "./features/groups/pages/NewGroupPage";
 import EditNetWorthItemPage from "./features/net-worth/pages/EditNetWorthItemPage";
 import NewNetWorthItemPage from "./features/net-worth/pages/NewNetWorthItemPage";
 import BudgetsPage from "./features/budgets/pages/BudgetsPage";
+import EditRecurringPage from "./features/transactions/pages/EditRecurringPage";
 import EditTransactionPage from "./features/transactions/pages/EditTransactionPage";
 import NewTransactionPage from "./features/transactions/pages/NewTransactionPage";
 import TransactionHistoryPage from "./features/transactions/pages/TransactionHistoryPage";
@@ -66,6 +67,14 @@ export default function App() {
         element={
           <RequireSession>
             <EditTransactionPage />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/recurring/:recurringId/edit"
+        element={
+          <RequireSession>
+            <EditRecurringPage />
           </RequireSession>
         }
       />
