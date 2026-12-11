@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { RECURRENCE_STATUS } from "../../../convex/lib/recurringStatus";
-import { recurrenceSummary, STATUS_LABELS, STATUS_NOTES } from "./recurringStatusTexts";
+import {
+  recurrenceSummary,
+  STATUS_GROUP_TITLES,
+  STATUS_LABELS,
+  STATUS_NOTES,
+} from "./recurringStatusTexts";
 
 describe("STATUS_LABELS", () => {
   it("names the three states in Catalan", () => {
@@ -8,6 +13,16 @@ describe("STATUS_LABELS", () => {
       "Actiu",
       "Pausat",
       "Finalitzat",
+    ]);
+  });
+});
+
+describe("STATUS_GROUP_TITLES", () => {
+  it("names the three sections of «Moviments recurrents» in Catalan", () => {
+    expect(RECURRENCE_STATUS.map((status) => STATUS_GROUP_TITLES[status])).toEqual([
+      "Actius",
+      "Pausats",
+      "Finalitzats",
     ]);
   });
 });

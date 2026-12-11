@@ -9,6 +9,13 @@ export const STATUS_LABELS: Record<RecurrenceStatus, string> = {
   finished: "Finalitzat",
 };
 
+/** Section titles of «Moviments recurrents», one per state (US2.6). */
+export const STATUS_GROUP_TITLES: Record<RecurrenceStatus, string> = {
+  active: "Actius",
+  paused: "Pausats",
+  finished: "Finalitzats",
+};
+
 /** Note shown under the state on «Editar el recurrent» (US2.6). */
 export const STATUS_NOTES: Record<RecurrenceStatus, string> = {
   active: "Els canvis només afecten els moviments que es generin a partir d'ara.",
