@@ -335,7 +335,7 @@ describe("US3.2 AC3 · editing validates like creating", () => {
     const { t, ana, assetId } = await setupAnaWithRecords();
 
     await expectError(
-      ana.mutation(api.netWorth.updateAsset, { ...ASSET, assetId, amountCents: 0 }),
+      ana.mutation(api.netWorth.updateAsset, { ...ASSET, assetId, amountCents: -1 }),
       "INVALID_AMOUNT",
     );
     await expectError(

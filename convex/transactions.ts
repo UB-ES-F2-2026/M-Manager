@@ -118,7 +118,8 @@ function addTransactionDelta(
  * at exactly 0, never below: `INSUFFICIENT_BALANCE` carries `balanceCents` and
  * `accountName` for «No hi ha prou saldo a {compte} (X €).» (US3.5).
  * Accounts whose net change is 0 are skipped, so an edit that does not touch
- * the money never fails.
+ * the money never fails, even on a closed account.
+ * A closed account's balance cannot change: `ACCOUNT_CLOSED` (US3.5).
  * Same rules as `applyAccountDeltas` in convex/lib/accountBalance.ts (US3.6);
  * #255 will use that one.
  */
@@ -133,6 +134,13 @@ async function applyAccountDeltas(
       continue;
     }
     const account = await requireOwnedAccount(ctx, userId, accountId);
+    if (account.closedAt !== undefined) {
+      throw new ConvexError({
+        code: "ACCOUNT_CLOSED",
+        message: `El compte ${account.name} està tancat.`,
+        accountName: account.name,
+      });
+    }
     if (account.amountCents + deltaCents < 0) {
       throw new ConvexError({
         code: "INSUFFICIENT_BALANCE",

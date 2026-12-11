@@ -1,7 +1,11 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type QueryCtx } from "./_generated/server";
-import { LIQUID_ASSET_TYPES, assetTypeValidator } from "./lib/assetTypes";
+import {
+  LIQUID_ASSET_TYPES,
+  assetTypeValidator,
+  type AssetType,
+} from "./lib/assetTypes";
 import { requireAuthUserId } from "./lib/auth";
 import { requireOwnedDocument } from "./lib/ownership";
 
@@ -9,7 +13,11 @@ type NetWorthErrorCode =
   | "INVALID_AMOUNT"
   | "INVALID_NAME"
   | "INVALID_CONCEPT"
-  | "INVALID_DUE_DATE";
+  | "INVALID_DUE_DATE"
+  | "INVALID_ACCOUNT"
+  | "ACCOUNT_CLOSED"
+  | "ACCOUNT_NOT_EMPTY"
+  | "ACCOUNT_HAS_MOVEMENTS";
 
 /** Cap for asset names and debt concepts shown in the UI. */
 export const MAX_LABEL_LENGTH = 80;
@@ -59,6 +67,36 @@ function assertConcept(concept: string): string {
     "El concepte del deute és obligatori.",
     "El concepte del deute és massa llarg.",
   );
+}
+
+/**
+ * An account's balance may be exactly 0 (US3.5), so it can be adjusted by
+ * hand to match the bank and then closed. Other assets stay above 0.
+ */
+function assertAssetAmountCents(type: AssetType, amountCents: number): void {
+  if (!LIQUID_ASSET_TYPES.includes(type)) {
+    assertPositiveAmountCents(amountCents);
+    return;
+  }
+  if (!Number.isSafeInteger(amountCents) || amountCents < 0) {
+    throwNetWorthError("INVALID_AMOUNT", "L'import no pot ser negatiu.");
+  }
+}
+
+/** Whether any movement uses this account (US3.5). */
+async function accountHasMovements(
+  ctx: QueryCtx,
+  accountId: Id<"assets">,
+): Promise<boolean> {
+  const movement = await ctx.db
+    .query("transactions")
+    .withIndex("by_account_and_date", (q) => q.eq("accountId", accountId))
+    .first();
+  return movement !== null;
+}
+
+function throwAccountClosed(): never {
+  throwNetWorthError("ACCOUNT_CLOSED", "Aquest compte està tancat.");
 }
 
 /** Due dates are integer timestamps in milliseconds (README §6). */
@@ -188,7 +226,12 @@ export const createAsset = mutation({
   },
 });
 
-/** Updates an owned asset (US3.2 AC3). */
+/**
+ * Updates an owned asset (US3.2 AC3). An account's balance can be set by
+ * hand, also to 0, to match the bank; this is not a movement (US3.5).
+ * A closed account cannot be edited, and an account with movements must
+ * stay a bank account or cash so its movements keep working.
+ */
 export const updateAsset = mutation({
   args: {
     assetId: v.id("assets"),
@@ -198,14 +241,27 @@ export const updateAsset = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await requireAuthUserId(ctx);
-    await requireOwnedDocument(
+    const asset = await requireOwnedDocument(
       ctx,
       userId,
       args.assetId,
       "No s'ha trobat aquest actiu.",
     );
+    if (asset.closedAt !== undefined) {
+      throwAccountClosed();
+    }
     const name = assertName(args.name);
-    assertPositiveAmountCents(args.amountCents);
+    assertAssetAmountCents(args.type, args.amountCents);
+    if (
+      LIQUID_ASSET_TYPES.includes(asset.type) &&
+      !LIQUID_ASSET_TYPES.includes(args.type) &&
+      (await accountHasMovements(ctx, asset._id))
+    ) {
+      throwNetWorthError(
+        "ACCOUNT_HAS_MOVEMENTS",
+        "Aquest compte té moviments i ha de continuar sent un compte bancari o l'efectiu.",
+      );
+    }
 
     await ctx.db.patch(args.assetId, {
       name,
@@ -215,7 +271,10 @@ export const updateAsset = mutation({
   },
 });
 
-/** Deletes an owned asset (US3.2 AC3). */
+/**
+ * Deletes an owned asset (US3.2 AC3). An account with movements cannot be
+ * deleted, only closed (US3.5), so its movements keep their account.
+ */
 export const removeAsset = mutation({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
@@ -226,7 +285,48 @@ export const removeAsset = mutation({
       args.assetId,
       "No s'ha trobat aquest actiu.",
     );
+    if (await accountHasMovements(ctx, args.assetId)) {
+      throwNetWorthError(
+        "ACCOUNT_HAS_MOVEMENTS",
+        "Aquest compte té moviments i no es pot esborrar. Tanca'l en lloc d'esborrar-lo.",
+      );
+    }
     await ctx.db.delete(args.assetId);
+  },
+});
+
+/**
+ * Closes one of the user's accounts (US3.5): a bank account or cash with
+ * balance 0. A closed account no longer shows up in forms nor in «Actius i
+ * deutes», and no movement can change its balance. Its movements keep it.
+ */
+export const closeAccount = mutation({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const userId = await requireAuthUserId(ctx);
+    const account = await requireOwnedDocument(
+      ctx,
+      userId,
+      args.assetId,
+      "No s'ha trobat aquest compte.",
+    );
+    if (!LIQUID_ASSET_TYPES.includes(account.type)) {
+      throwNetWorthError(
+        "INVALID_ACCOUNT",
+        "Només es pot tancar un compte bancari o l'efectiu.",
+      );
+    }
+    if (account.closedAt !== undefined) {
+      throwAccountClosed();
+    }
+    if (account.amountCents !== 0) {
+      throwNetWorthError(
+        "ACCOUNT_NOT_EMPTY",
+        "Només es pot tancar un compte amb saldo 0.",
+      );
+    }
+
+    await ctx.db.patch(args.assetId, { closedAt: Date.now() });
   },
 });
 
