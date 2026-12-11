@@ -91,6 +91,12 @@ export default defineSchema({
     name: v.string(),
     type: assetTypeValidator,
     amountCents: v.number(),
+    /**
+     * When a bank account or cash was closed (US3.5), in ms. Only an account
+     * with balance 0 can be closed; it can no longer be used in movements.
+     * Missing means open, including every asset saved before US3.5.
+     */
+    closedAt: v.optional(v.number()),
   }).index("by_user", ["userId"]),
 
   /**
