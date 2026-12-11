@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { LIQUID_ASSET_TYPES } from "./lib/assetTypes";
 import { requireAuthUserId } from "./lib/auth";
 import type { GroupRole } from "./lib/groupRoles";
 import {
@@ -10,6 +11,7 @@ import {
   normalizeGroupCode,
 } from "./lib/groupCodes";
 import { computeBalances, simplifyDebts } from "./lib/balances";
+import { requireOwnedDocument } from "./lib/ownership";
 import { splitByAmounts, splitByPercentages, splitEqually } from "./lib/splitExpense";
 import { assertValidAmountCents, assertValidConcept } from "./lib/validation";
 
@@ -24,7 +26,9 @@ type GroupErrorCode =
   | "TRANSFER_NOT_PENDING"
   | "NOT_ALLOWED"
   | "PENDING_DEBTS"
-  | "GROUP_CLOSED";
+  | "GROUP_CLOSED"
+  | "INVALID_ACCOUNT"
+  | "INSUFFICIENT_BALANCE";
 
 export const MAX_GROUP_NAME_LENGTH = 80;
 export const MAX_GROUP_DESCRIPTION_LENGTH = 200;
@@ -463,6 +467,66 @@ export const getBalances = query({
 /** Message when the transfer to settle is no longer one of «Per saldar». */
 export const TRANSFER_NOT_PENDING_MESSAGE = "Aquest deute ja no està pendent.";
 
+export const ONLY_DEBTOR_CHOOSES_ACCOUNT_MESSAGE =
+  "Només qui paga pot triar el compte des del qual paga.";
+export const ACCOUNT_NOT_FOUND_MESSAGE = "No s'ha trobat aquest compte.";
+export const INVALID_ACCOUNT_MESSAGE = "Només es pot fer servir un compte bancari o l'efectiu.";
+export const INSUFFICIENT_BALANCE_MESSAGE = "No hi ha prou saldo al compte.";
+
+/**
+ * One of the user's accounts (US3.5): an asset of type `bankAccount` or
+ * `cash`; another user's or a missing one is NOT_FOUND.
+ * Same codes and messages as `requireOwnedAccount` of US3.6
+ * (`convex/lib/accountBalance.ts`), which is not in this branch yet: #255
+ * will replace this copy with the common helper.
+ */
+async function requireOwnedAccount(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  accountId: Id<"assets">,
+): Promise<Doc<"assets">> {
+  const account = await requireOwnedDocument(ctx, userId, accountId, ACCOUNT_NOT_FOUND_MESSAGE);
+  if (!LIQUID_ASSET_TYPES.includes(account.type)) {
+    throwGroupError("INVALID_ACCOUNT", INVALID_ACCOUNT_MESSAGE);
+  }
+  return account;
+}
+
+/**
+ * Adds each delta to its account's balance (the asset's `amountCents`).
+ * Every account is checked before any balance is written. A balance may end
+ * at exactly 0, never below: INSUFFICIENT_BALANCE carries `balanceCents` and
+ * `accountName` for «No hi ha prou saldo a {compte} (X €).».
+ * Same rules as `applyAccountDeltas` of US3.6 (`convex/lib/accountBalance.ts`);
+ * #255 will replace this copy with the common helper.
+ */
+async function applyAccountDeltas(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  deltas: ReadonlyMap<Id<"assets">, number>,
+): Promise<void> {
+  const changes: { account: Doc<"assets">; deltaCents: number }[] = [];
+  for (const [accountId, deltaCents] of deltas) {
+    if (deltaCents === 0) {
+      continue;
+    }
+    const account = await requireOwnedAccount(ctx, userId, accountId);
+    if (account.amountCents + deltaCents < 0) {
+      throw new ConvexError({
+        code: "INSUFFICIENT_BALANCE" satisfies GroupErrorCode,
+        message: INSUFFICIENT_BALANCE_MESSAGE,
+        balanceCents: account.amountCents,
+        accountName: account.name,
+      });
+    }
+    changes.push({ account, deltaCents });
+  }
+
+  for (const { account, deltaCents } of changes) {
+    await ctx.db.patch(account._id, { amountCents: account.amountCents + deltaCents });
+  }
+}
+
 /**
  * «Saldar deute» (US4.3): records that `fromUserId` paid `amountCents` to
  * `toUserId`. Any member can do it, not only the debtor. Expenses are not
@@ -472,6 +536,13 @@ export const TRANSFER_NOT_PENDING_MESSAGE = "Aquest deute ja no està pendent.";
  * transfer at once the second one fails instead of paying twice.
  * Non-members get NOT_FOUND without revealing the group, and a closed group
  * (US4.4) does not accept settlements. Returns the new id.
+ *
+ * «Pagat des de» (US4.5): only the debtor can pass `fromAccountId`, one of
+ * their accounts (NOT_ALLOWED for anyone else, so nobody changes someone
+ * else's account). Its balance goes down by the amount in the same
+ * transaction, and may end at 0 but never below (INSUFFICIENT_BALANCE).
+ * Without it («Sense compte») no account changes. Every new settlement starts
+ * as "pending" until the creditor confirms where the money arrived.
  */
 export const settleDebt = mutation({
   args: {
@@ -479,6 +550,7 @@ export const settleDebt = mutation({
     fromUserId: v.id("users"),
     toUserId: v.id("users"),
     amountCents: v.number(),
+    fromAccountId: v.optional(v.id("assets")),
   },
   handler: async (ctx, args): Promise<Id<"groupSettlements">> => {
     const userId = await requireAuthUserId(ctx);
@@ -501,12 +573,21 @@ export const settleDebt = mutation({
       throwGroupError("TRANSFER_NOT_PENDING", TRANSFER_NOT_PENDING_MESSAGE);
     }
 
+    if (args.fromAccountId !== undefined) {
+      if (userId !== args.fromUserId) {
+        throwGroupError("NOT_ALLOWED", ONLY_DEBTOR_CHOOSES_ACCOUNT_MESSAGE);
+      }
+      await applyAccountDeltas(ctx, userId, new Map([[args.fromAccountId, -args.amountCents]]));
+    }
+
     return await ctx.db.insert("groupSettlements", {
       groupId,
       fromUserId: args.fromUserId,
       toUserId: args.toUserId,
       amountCents: args.amountCents,
       recordedBy: userId,
+      fromAccountId: args.fromAccountId,
+      confirmation: "pending",
     });
   },
 });
