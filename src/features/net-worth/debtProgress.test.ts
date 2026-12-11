@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { debtPaidPercent, debtTotalCents } from "./debtProgress";
+
+describe("debtTotalCents", () => {
+  it("is what has been paid plus what is still pending", () => {
+    // AC1: a 1.000 € debt after paying 300 €.
+    expect(debtTotalCents({ amountCents: 70000, paidCents: 30000 })).toBe(100000);
+  });
+});
+
+describe("debtPaidPercent", () => {
+  it("is the whole percentage already paid (AC1: 300 of 1.000 € → 30)", () => {
+    expect(debtPaidPercent({ amountCents: 70000, paidCents: 30000 })).toBe(30);
+  });
+
+  it("is 0 when nothing has been paid yet", () => {
+    expect(debtPaidPercent({ amountCents: 100000, paidCents: 0 })).toBe(0);
+  });
+
+  it("rounds down, so it only reaches 100 once nothing is pending", () => {
+    expect(debtPaidPercent({ amountCents: 1, paidCents: 99999 })).toBe(99);
+    expect(debtPaidPercent({ amountCents: 0, paidCents: 100000 })).toBe(100);
+  });
+
+  it("is 0 for a debt with no amount at all", () => {
+    // A debt paid off by editing its amount to 0, without any payment.
+    expect(debtPaidPercent({ amountCents: 0, paidCents: 0 })).toBe(0);
+  });
+});
