@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import Button from "./Button";
 
 type ConfirmDialogProps = {
@@ -13,6 +13,8 @@ type ConfirmDialogProps = {
   loading?: boolean;
   /** Shown inside the dialog, e.g. when the action failed. */
   error?: string | null;
+  /** Extra content between the description and the buttons, e.g. a field. */
+  children?: ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -27,6 +29,7 @@ export default function ConfirmDialog({
   confirmVariant = "danger",
   loading = false,
   error = null,
+  children,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -54,6 +57,8 @@ export default function ConfirmDialog({
             {description}
           </p>
         </div>
+
+        {children}
 
         {error && (
           <p role="alert" className="text-sm text-danger">

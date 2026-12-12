@@ -7,6 +7,7 @@ import GroupBalances from "../components/GroupBalances";
 import GroupExpenseHistory from "../components/GroupExpenseHistory";
 import GroupInviteCard from "../components/GroupInviteCard";
 import GroupMemberList from "../components/GroupMemberList";
+import GroupPendingConfirmations from "../components/GroupPendingConfirmations";
 import GroupSettleUp from "../components/GroupSettleUp";
 import { newGroupExpensePath } from "../groupExpensePaths";
 
@@ -22,6 +23,7 @@ export default function GroupDetailPage() {
   const group = useQuery(api.groups.get, { groupId });
   const expenses = useQuery(api.groups.listExpenses, { groupId });
   const balanceSummary = useQuery(api.groups.getBalances, { groupId });
+  const pendingPayments = useQuery(api.groups.listPendingConfirmations, { groupId });
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -55,6 +57,7 @@ export default function GroupDetailPage() {
               <PlusIcon className="size-5" />
               Afegir despesa
             </Link>
+            <GroupPendingConfirmations payments={pendingPayments} />
             <GroupBalances summary={balanceSummary} />
             <GroupSettleUp groupId={group._id} summary={balanceSummary} />
             <GroupExpenseHistory expenses={expenses} />

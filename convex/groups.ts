@@ -27,6 +27,7 @@ type GroupErrorCode =
   | "NOT_ALLOWED"
   | "PENDING_DEBTS"
   | "GROUP_CLOSED"
+  | "SETTLEMENT_NOT_PENDING"
   | "INVALID_ACCOUNT"
   | "INSUFFICIENT_BALANCE";
 
@@ -589,6 +590,81 @@ export const settleDebt = mutation({
       fromAccountId: args.fromAccountId,
       confirmation: "pending",
     });
+  },
+});
+
+/**
+ * «Pagaments per confirmar» of /groups/:groupId (US4.5): the settlements paid
+ * to the signed-in user that are still waiting for them to confirm, oldest
+ * first, with the debtor's name for «{deutor} t'ha pagat {import}».
+ * Only the creditor sees each one: nobody else can confirm it. Closed groups
+ * still list them, because a pending payment does not stop closing (US4.4).
+ * Only for members: otherwise null, like `get`.
+ */
+export const listPendingConfirmations = query({
+  args: { groupId: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await requireAuthUserId(ctx);
+    const access = await getMemberAccess(ctx, args.groupId, userId);
+    if (access === null) {
+      return null;
+    }
+    const settlements = await ctx.db
+      .query("groupSettlements")
+      .withIndex("by_group", (q) => q.eq("groupId", access.group._id))
+      .collect();
+    const pending = settlements.filter(
+      (settlement) => settlement.toUserId === userId && settlement.confirmation === "pending",
+    );
+    return await Promise.all(
+      pending.map(async (settlement) => {
+        const debtor = await ctx.db.get(settlement.fromUserId);
+        return {
+          _id: settlement._id,
+          fromName: debtor?.name ?? "",
+          amountCents: settlement.amountCents,
+        };
+      }),
+    );
+  },
+});
+
+export const SETTLEMENT_NOT_FOUND_MESSAGE = "No s'ha trobat aquest pagament.";
+export const SETTLEMENT_NOT_PENDING_MESSAGE = "Aquest pagament ja està confirmat.";
+
+/**
+ * «Confirmar recepció» (US4.5): the creditor confirms that a pending
+ * settlement arrived and says where. With `accountId` that account goes up by
+ * the amount; without it («Sense compte») no balance changes. Either way the
+ * settlement becomes "confirmed" and leaves «Pagaments per confirmar».
+ * Group balances do not change: they already counted it when it was recorded.
+ * Only the creditor can confirm, so nobody changes someone else's account;
+ * for anyone else the settlement does not exist (NOT_FOUND, README §7).
+ * Works in a closed group too, because it only touches the creditor's account.
+ */
+export const confirmSettlement = mutation({
+  args: {
+    settlementId: v.id("groupSettlements"),
+    accountId: v.optional(v.id("assets")),
+  },
+  handler: async (ctx, args): Promise<null> => {
+    const userId = await requireAuthUserId(ctx);
+    const settlement = await ctx.db.get(args.settlementId);
+    if (settlement === null || settlement.toUserId !== userId) {
+      return throwGroupError("NOT_FOUND", SETTLEMENT_NOT_FOUND_MESSAGE);
+    }
+    if (settlement.confirmation !== "pending") {
+      throwGroupError("SETTLEMENT_NOT_PENDING", SETTLEMENT_NOT_PENDING_MESSAGE);
+    }
+
+    if (args.accountId !== undefined) {
+      await applyAccountDeltas(ctx, userId, new Map([[args.accountId, settlement.amountCents]]));
+    }
+    await ctx.db.patch(settlement._id, {
+      confirmation: "confirmed",
+      toAccountId: args.accountId,
+    });
+    return null;
   },
 });
 
