@@ -5,6 +5,7 @@ import { api } from "../../../../convex/_generated/api";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
 import SessionLoading from "../../auth/components/SessionLoading";
+import DebtPaymentsSection from "../components/DebtPaymentsSection";
 import DeleteNetWorthItemButton from "../components/DeleteNetWorthItemButton";
 import NetWorthFormFields from "../components/NetWorthFormFields";
 import type { NetWorthDeleteTarget } from "../hooks/useDeleteNetWorthItem";
@@ -19,7 +20,10 @@ type EditNetWorthItemPageProps = {
   kind: NetWorthKind;
 };
 
-/** US3.2 AC3: edit an asset or a debt. The id comes from the URL. */
+/**
+ * US3.2 AC3: edit an asset or a debt. The id comes from the URL.
+ * A debt also shows «Registrar un pagament» and its payments (US3.4).
+ */
 export default function EditNetWorthItemPage({ kind }: EditNetWorthItemPageProps) {
   const { itemId = "" } = useParams();
   const navigate = useNavigate();
@@ -78,6 +82,7 @@ function EditNetWorthItemForm({ item, onDeleted }: { item: NetWorthItem; onDelet
 
   return (
     <>
+      {item.kind === "debt" && <DebtPaymentsSection debt={item.debt} />}
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-5">
         {alert && <FormAlert title={alert.title} description={alert.description} />}
         <NetWorthFormFields
