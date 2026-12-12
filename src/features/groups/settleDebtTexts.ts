@@ -28,6 +28,11 @@ export function settleDebtDescription(transfer: TransferNames & { amountCents: n
   );
 }
 
+/** The chosen account cannot pay the debt (US4.5). `balanceCents` is what it has. */
+export function insufficientBalanceMessage(accountName: string, balanceCents: number): string {
+  return `No hi ha prou saldo a ${accountName} (${formatMoney(balanceCents)}).`;
+}
+
 /** «Pagaments per confirmar» row (US4.5): «{deutor} t'ha pagat {import}». */
 export function pendingPaymentText(payment: { fromName: string; amountCents: number }): string {
   return `${payerName(payment.fromName)} t'ha pagat ${formatMoney(payment.amountCents)}`;

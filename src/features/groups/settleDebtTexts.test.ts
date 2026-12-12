@@ -3,6 +3,7 @@ import { formatMoney } from "../../lib/money";
 import {
   balanceStatus,
   confirmReceiptDescription,
+  insufficientBalanceMessage,
   pendingPaymentText,
   settleDebtDescription,
   transferSummary,
@@ -61,6 +62,14 @@ describe("confirmReceiptDescription", () => {
     expect(confirmReceiptDescription({ fromName: "Bert", amountCents: 3000 })).toBe(
       `Tria a quin compte t'han arribat els ${formatMoney(3000)} que t'ha pagat Bert. ` +
         "Aquell compte pujarà l'import.",
+    );
+  });
+});
+
+describe("insufficientBalanceMessage", () => {
+  it("names the account and what it has", () => {
+    expect(insufficientBalanceMessage("Compte nòmina", 2000)).toBe(
+      `No hi ha prou saldo a Compte nòmina (${formatMoney(2000)}).`,
     );
   });
 });

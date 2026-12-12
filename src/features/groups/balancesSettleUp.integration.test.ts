@@ -14,8 +14,10 @@ import {
   suggestedShares,
   type GroupMember,
 } from "./hooks/useGroupExpenseForm";
+import { NO_ACCOUNT, type AccountChoice } from "./accountOptions";
+import { attemptConfirmReceipt } from "./hooks/useConfirmReceipt";
 import { attemptSettleDebt, type SettleDebtMutation } from "./hooks/useSettleDebt";
-import { balanceStatus, transferSummary } from "./settleDebtTexts";
+import { balanceStatus, insufficientBalanceMessage, transferSummary } from "./settleDebtTexts";
 
 // US4.3 · Qui deu a qui — integration / acceptance tests.
 //
@@ -140,8 +142,13 @@ function settleDebtAs(member: Member): SettleDebtMutation {
  * «Confirmar pagament» in the «Saldar deute» dialog of a card: what
  * useSettleDebt runs. Null when it worked, or the message the dialog shows.
  */
-function confirmCard(member: Member, groupId: Id<"groups">, card: Card) {
-  return attemptSettleDebt(settleDebtAs(member), groupId, card);
+function confirmCard(
+  member: Member,
+  groupId: Id<"groups">,
+  card: Card,
+  account: AccountChoice = NO_ACCOUNT,
+) {
+  return attemptSettleDebt(settleDebtAs(member), groupId, card, account);
 }
 
 /** Balance of each member by name, e.g. { Ana: 5000, Bert: -1000 }. */
@@ -440,5 +447,83 @@ describe("US4.3 · regressió amb un grup gran", () => {
     expect(after.balances.every((row) => row.balanceCents === 0)).toBe(true);
     expect(after.transfers).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query("groupExpenses").collect())).toEqual(expenses);
+  });
+});
+
+describe("US4.5 · saldar un deute des d'un compte", () => {
+  /** Ana paid 60 for the hotel, so Bert owes her 30. Each has one account. */
+  async function hotelDebt(bertCents: number) {
+    const t = setup();
+    const { groupId, members } = await groupWith(t, ["Ana", "Bert", "Carla"]);
+    const [ana, bert, carla] = members;
+    await payWithForm(ana, groupId, {
+      concept: "Hotel",
+      amount: "60,00",
+      participants: [ana, bert],
+    });
+    const account = (member: Member, amountCents: number) =>
+      member.client.mutation(api.netWorth.createAsset, {
+        name: "Compte nòmina",
+        type: "bankAccount",
+        amountCents,
+      });
+    const anaAccount = await account(ana, 100000);
+    const bertAccount = await account(bert, bertCents);
+    const saldos = async () => ({
+      ana: (await t.run((ctx) => ctx.db.get(anaAccount)))?.amountCents,
+      bert: (await t.run((ctx) => ctx.db.get(bertAccount)))?.amountCents,
+    });
+    const [card] = (await balancesSeenBy(bert, groupId)).transfers;
+    return { groupId, ana, bert, carla, anaAccount, bertAccount, saldos, card };
+  }
+
+  const pendingOf = (member: Member, groupId: Id<"groups">) =>
+    member.client.query(api.groups.listPendingConfirmations, { groupId });
+
+  it("AC1–AC3: Bert's account goes down now and Ana's goes up when she confirms", async () => {
+    const { groupId, ana, bert, carla, anaAccount, bertAccount, saldos, card } =
+      await hotelDebt(5000);
+
+    expect(await confirmCard(bert, groupId, card, bertAccount)).toBeNull();
+
+    expect(await saldos()).toEqual({ ana: 100000, bert: 2000 });
+    expect(cardsOf(await balancesSeenBy(carla, groupId))).toEqual([]);
+    const [payment] = (await pendingOf(ana, groupId)) ?? [];
+    expect(payment).toMatchObject({ fromName: "Bert", amountCents: 3000 });
+
+    const confirmed = await attemptConfirmReceipt(
+      (args) => ana.client.mutation(api.groups.confirmSettlement, args),
+      payment._id,
+      anaAccount,
+    );
+
+    expect(confirmed).toBeNull();
+    expect(await saldos()).toEqual({ ana: 103000, bert: 2000 });
+    expect(await pendingOf(ana, groupId)).toEqual([]);
+  });
+
+  it("AC1: without enough balance Bert sees the error and nothing is saved", async () => {
+    const { groupId, ana, bert, bertAccount, saldos, card } = await hotelDebt(2000);
+
+    expect(await confirmCard(bert, groupId, card, bertAccount)).toBe(
+      insufficientBalanceMessage("Compte nòmina", 2000),
+    );
+
+    expect(await saldos()).toEqual({ ana: 100000, bert: 2000 });
+    expect(cardsOf(await balancesSeenBy(bert, groupId))).toEqual(["Bert paga a Ana: 3000"]);
+    expect(await pendingOf(ana, groupId)).toEqual([]);
+  });
+
+  it("AC3–AC4: «Sense compte», also from a third member, only changes the balances", async () => {
+    const { groupId, ana, carla, saldos, card } = await hotelDebt(5000);
+
+    expect(await confirmCard(carla, groupId, card)).toBeNull();
+
+    expect(await saldos()).toEqual({ ana: 100000, bert: 5000 });
+    expect(balanceByName(await balancesSeenBy(ana, groupId))).toEqual({
+      Ana: 0,
+      Bert: 0,
+      Carla: 0,
+    });
   });
 });

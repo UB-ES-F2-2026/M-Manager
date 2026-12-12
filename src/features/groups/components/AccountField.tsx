@@ -2,7 +2,7 @@ import { useId } from "react";
 import { NO_ACCOUNT, type AccountChoice, type AccountOption } from "../accountOptions";
 
 type AccountFieldProps = {
-  /** «Rebut a» when confirming a payment (US4.5). */
+  /** «Pagat des de» when settling a debt, «Rebut a» when confirming a payment (US4.5). */
   label: string;
   accounts: readonly AccountOption[];
   value: AccountChoice;
