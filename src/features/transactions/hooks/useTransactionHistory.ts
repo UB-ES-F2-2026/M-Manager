@@ -2,15 +2,14 @@ import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc } from "../../../../convex/_generated/dataModel";
 import type { TransactionCategory } from "../../../../convex/lib/transactionCategories";
+import {
+  groupEntriesByDay,
+  mergeHistoryEntries,
+  transferListArgs,
+  type HistoryDay,
+} from "../historyEntries";
 
 export type Transaction = Doc<"transactions">;
-
-/** Transactions of one calendar day, in the order they came from the backend. */
-export type TransactionDay = {
-  /** Local midnight of the day, in ms. */
-  dayStartMs: number;
-  transactions: Transaction[];
-};
 
 /** Filter values as the form holds them: dates as "YYYY-MM-DD", "" when not set. */
 export type HistoryFilters = {
@@ -30,12 +29,6 @@ export const EMPTY_HISTORY_FILTERS: HistoryFilters = { from: "", to: "", categor
 
 /** Same text the backend uses for INVALID_DATE_RANGE. */
 export const INVALID_RANGE_MESSAGE = "La data d'inici no pot ser posterior a la data de fi.";
-
-function startOfDay(timestampMs: number): number {
-  const date = new Date(timestampMs);
-  date.setHours(0, 0, 0, 0);
-  return date.getTime();
-}
 
 /** "YYYY-MM-DD" → local midnight of that day in ms, or null if it is not a real day. */
 export function parseDayInput(value: string): number | null {
@@ -90,35 +83,23 @@ export function hasActiveFilters(filters: HistoryFilters): boolean {
 }
 
 /**
- * Splits a newest-first list into one group per local calendar day,
- * keeping the order of the days and of the transactions inside each day.
- */
-export function groupTransactionsByDay(transactions: Transaction[]): TransactionDay[] {
-  const days: TransactionDay[] = [];
-  for (const transaction of transactions) {
-    const dayStartMs = startOfDay(transaction.date);
-    const current = days.at(-1);
-    if (current && current.dayStartMs === dayStartMs) {
-      current.transactions.push(transaction);
-    } else {
-      days.push({ dayStartMs, transactions: [transaction] });
-    }
-  }
-  return days;
-}
-
-/**
  * History of the signed-in user grouped by day (US2.3), filtered by dates
- * and category. `days` is undefined while it loads or when the range is wrong.
+ * and category, with the transfers between accounts mixed in (US3.6).
+ * `days` is undefined while it loads or when the range is wrong.
  */
 export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FILTERS): {
-  days: TransactionDay[] | undefined;
+  days: HistoryDay[] | undefined;
   rangeError?: string;
 } {
   const { args, rangeError } = buildHistoryQueryArgs(filters);
   const transactions = useQuery(api.transactions.list, args ?? "skip");
+  const transfersArgs = args ? transferListArgs(args) : null;
+  const transfers = useQuery(api.transfers.list, transfersArgs ?? "skip");
+  const isLoading = transactions === undefined || (transfersArgs !== null && transfers === undefined);
   return {
-    days: transactions === undefined ? undefined : groupTransactionsByDay(transactions),
+    days: isLoading
+      ? undefined
+      : groupEntriesByDay(mergeHistoryEntries(transactions, transfers ?? [])),
     rangeError,
   };
 }

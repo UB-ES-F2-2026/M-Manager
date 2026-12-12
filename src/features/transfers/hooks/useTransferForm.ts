@@ -11,6 +11,7 @@ import {
   INVALID_DATE_MESSAGE,
   parseDateInput,
   REQUIRED_FIELD_MESSAGE,
+  toAmountInputValue,
   toDateInputValue,
   type FormAlertMessage,
 } from "../../transactions/hooks/useTransactionForm";
@@ -57,9 +58,48 @@ export type TransferErrors = {
   alert?: FormAlertMessage;
 };
 
+/** What a saved transfer moved, to undo it when it is edited. */
+export type SavedTransfer = Pick<
+  Doc<"transfers">,
+  "fromAccountId" | "toAccountId" | "amountCents"
+>;
+
 /** Empty form: no accounts chosen yet, dated today, no concept. */
 export function emptyTransferFields(nowMs: number): TransferFields {
   return { fromAccountId: "", toAccountId: "", amount: "", date: toDateInputValue(nowMs), concept: "" };
+}
+
+/** Form values of a stored transfer, to start the edit form filled in (US3.6 · AC4). */
+export function transferToFields(transfer: Doc<"transfers">): TransferFields {
+  return {
+    fromAccountId: transfer.fromAccountId,
+    toAccountId: transfer.toAccountId,
+    amount: toAmountInputValue(transfer.amountCents),
+    date: toDateInputValue(transfer.date),
+    concept: transfer.concept,
+  };
+}
+
+/**
+ * Money the origin can send. When editing, the saved transfer is undone first,
+ * like the backend does: the old origin gets its amount back and the old
+ * destination loses it.
+ */
+export function availableBalanceCents(
+  account: Pick<Doc<"assets">, "_id" | "amountCents">,
+  previous?: SavedTransfer,
+): number {
+  if (!previous) {
+    return account.amountCents;
+  }
+  let balance = account.amountCents;
+  if (previous.fromAccountId === account._id) {
+    balance += previous.amountCents;
+  }
+  if (previous.toAccountId === account._id) {
+    balance -= previous.amountCents;
+  }
+  return balance;
 }
 
 function isCodedError(data: unknown): data is { code: string; message: string } {
@@ -90,12 +130,14 @@ function backendMessage(check: () => void): string | null {
  * Checks every field with the same rules as `transfers.create` and builds its
  * arguments; `args` is null while there is any error. With the accounts'
  * balances it also warns before saving when the origin does not have enough
- * money (the backend checks it again).
+ * money (the backend checks it again). When editing, `previous` is the saved
+ * transfer, so its amount counts as available again.
  */
 export function parseTransferFields(
   fields: TransferFields,
   nowMs: number,
   accounts: readonly Doc<"assets">[] = [],
+  previous?: SavedTransfer,
 ): { args: CreateTransferArgs | null; errors: TransferFieldErrors } {
   const errors: TransferFieldErrors = {};
 
@@ -121,8 +163,9 @@ export function parseTransferFields(
   }
 
   const origin = accounts.find((account) => account._id === fields.fromAccountId);
-  if (!errors.amount && amountCents !== null && origin && amountCents > origin.amountCents) {
-    errors.amount = insufficientBalanceMessage(origin.name, origin.amountCents);
+  const available = origin ? availableBalanceCents(origin, previous) : 0;
+  if (!errors.amount && amountCents !== null && origin && amountCents > available) {
+    errors.amount = insufficientBalanceMessage(origin.name, Math.max(available, 0));
   }
 
   const date = fields.date === "" ? null : parseDateInput(fields.date, nowMs);
@@ -179,13 +222,17 @@ function isInsufficientBalanceError(
 
 const FIELD_BY_ERROR_CODE: Record<string, keyof TransferFields> = {
   SAME_ACCOUNT: "toAccountId",
-  INVALID_ACCOUNT: "fromAccountId",
   INVALID_AMOUNT: "amount",
   INVALID_DATE: "date",
   INVALID_CONCEPT: "concept",
 };
 
-/** Turns an error from `api.transfers.create` into messages for the form. */
+/**
+ * Turns an error from `api.transfers.create` or `update` into messages for the form.
+ * `INVALID_ACCOUNT` does not say whether it is «Des de» or «Cap a», and
+ * `NOT_FOUND` can be the transfer or one of the accounts, so both are shown
+ * as an alert above the form, with the backend's text.
+ */
 export function getTransferErrors(error: unknown): TransferErrors {
   if (error instanceof ConvexError) {
     if (isInsufficientBalanceError(error.data)) {
@@ -196,6 +243,12 @@ export function getTransferErrors(error: unknown): TransferErrors {
       };
     }
     if (isCodedError(error.data)) {
+      if (error.data.code === "INVALID_ACCOUNT" || error.data.code === "NOT_FOUND") {
+        return {
+          fieldErrors: {},
+          alert: { title: TRANSFER_SAVE_ERROR_ALERT.title, description: error.data.message },
+        };
+      }
       const field = FIELD_BY_ERROR_CODE[error.data.code];
       if (field) {
         return { fieldErrors: { [field]: error.data.message } };
@@ -206,13 +259,20 @@ export function getTransferErrors(error: unknown): TransferErrors {
 }
 
 /**
- * Form state and submit logic for the new transfer screen (US3.6).
+ * Form state and submit logic for the new transfer screen (US3.6) and, when
+ * `transfer` is given, for editing it (AC4), which then goes back to the history.
  * `accounts` are the user's bank accounts and cash, with their balances.
  */
-export function useTransferForm(accounts: readonly Doc<"assets">[]) {
+export function useTransferForm(
+  accounts: readonly Doc<"assets">[],
+  transfer?: Doc<"transfers">,
+) {
   const createTransfer = useMutation(api.transfers.create);
+  const updateTransfer = useMutation(api.transfers.update);
   const navigate = useNavigate();
-  const [fields, setFields] = useState<TransferFields>(() => emptyTransferFields(Date.now()));
+  const [fields, setFields] = useState<TransferFields>(() =>
+    transfer ? transferToFields(transfer) : emptyTransferFields(Date.now()),
+  );
   const [errors, setErrors] = useState<TransferErrors>({ fieldErrors: {} });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -234,7 +294,14 @@ export function useTransferForm(accounts: readonly Doc<"assets">[]) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const { args, errors: fieldErrors } = parseTransferFields(fields, Date.now(), accounts);
+    // When editing, keep the original time of day so the order within the day does not change.
+    const timeOfDayMs = transfer ? transfer.date : Date.now();
+    const { args, errors: fieldErrors } = parseTransferFields(
+      fields,
+      timeOfDayMs,
+      accounts,
+      transfer,
+    );
     setErrors({ fieldErrors });
     if (!args) {
       return;
@@ -242,8 +309,13 @@ export function useTransferForm(accounts: readonly Doc<"assets">[]) {
 
     setIsSubmitting(true);
     try {
-      await createTransfer(args);
-      navigate("/", { replace: true });
+      if (transfer) {
+        await updateTransfer({ transferId: transfer._id, ...args });
+        navigate("/transactions", { replace: true });
+      } else {
+        await createTransfer(args);
+        navigate("/", { replace: true });
+      }
     } catch (error) {
       setErrors(getTransferErrors(error));
       setIsSubmitting(false);

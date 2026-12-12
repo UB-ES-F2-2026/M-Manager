@@ -17,6 +17,7 @@ import BudgetsPage from "./features/budgets/pages/BudgetsPage";
 import EditTransactionPage from "./features/transactions/pages/EditTransactionPage";
 import NewTransactionPage from "./features/transactions/pages/NewTransactionPage";
 import TransactionHistoryPage from "./features/transactions/pages/TransactionHistoryPage";
+import EditTransferPage from "./features/transfers/pages/EditTransferPage";
 import NewTransferPage from "./features/transfers/pages/NewTransferPage";
 
 export default function App() {
@@ -163,6 +164,14 @@ export default function App() {
         element={
           <RequireSession>
             <NewTransferPage />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/transfers/:transferId/edit"
+        element={
+          <RequireSession>
+            <EditTransferPage />
           </RequireSession>
         }
       />
