@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { debtPaidPercent, debtTotalCents, sumPaidCents } from "./debtProgress";
+import { debtBarPercent, debtPaidPercent, debtTotalCents, sumPaidCents } from "./debtProgress";
 
 describe("debtTotalCents", () => {
   it("is what has been paid plus what is still pending", () => {
@@ -25,6 +25,17 @@ describe("debtPaidPercent", () => {
   it("is 0 for a debt with no amount at all", () => {
     // A debt paid off by editing its amount to 0, without any payment.
     expect(debtPaidPercent({ amountCents: 0, paidCents: 0 })).toBe(0);
+  });
+});
+
+describe("debtBarPercent", () => {
+  it("is the percentage paid while something is pending", () => {
+    expect(debtBarPercent({ amountCents: 70000, paidCents: 30000 })).toBe(30);
+  });
+
+  it("is 100 for a paid-off debt, also one paid off without payments", () => {
+    expect(debtBarPercent({ amountCents: 0, paidCents: 100000, paidOffAt: 1 })).toBe(100);
+    expect(debtBarPercent({ amountCents: 0, paidCents: 0, paidOffAt: 1 })).toBe(100);
   });
 });
 

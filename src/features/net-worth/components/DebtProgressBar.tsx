@@ -1,10 +1,12 @@
-import { debtPaidPercent, type DebtAmounts } from "../debtProgress";
+import { debtBarPercent, type DebtAmounts } from "../debtProgress";
 
 type DebtProgressBarProps = DebtAmounts & {
   /** Debt concept, to name the bar for screen readers. */
   concept: string;
   /** Hides «X % pagat» when the percentage is already shown next to the bar. */
   hideLabel?: boolean;
+  /** When the debt was paid off: the bar is then full. */
+  paidOffAt?: number;
 };
 
 /**
@@ -16,8 +18,9 @@ export default function DebtProgressBar({
   amountCents,
   paidCents,
   hideLabel = false,
+  paidOffAt,
 }: DebtProgressBarProps) {
-  const percent = debtPaidPercent({ amountCents, paidCents });
+  const percent = debtBarPercent({ amountCents, paidCents, paidOffAt });
 
   return (
     <div className="flex items-center gap-2">

@@ -49,6 +49,7 @@ export default function EditNetWorthItemPage({ kind }: EditNetWorthItemPageProps
 
   return (
     <EditLayout title={TEXTS[kind].title}>
+      {kind === "debt" && debt && <DebtPaymentsSection debt={debt} />}
       {/* Navigates from here: deleting unmounts the form as soon as the query returns null. */}
       <EditNetWorthItemForm item={item} onDeleted={() => navigate("/", { replace: true })} />
     </EditLayout>
@@ -82,7 +83,6 @@ function EditNetWorthItemForm({ item, onDeleted }: { item: NetWorthItem; onDelet
 
   return (
     <>
-      {item.kind === "debt" && <DebtPaymentsSection debt={item.debt} />}
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-5">
         {alert && <FormAlert title={alert.title} description={alert.description} />}
         <NetWorthFormFields

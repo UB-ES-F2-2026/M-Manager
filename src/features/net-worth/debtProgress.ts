@@ -26,9 +26,31 @@ export function debtPaidPercent(debt: DebtAmounts): number {
   return Math.floor((debt.paidCents * 100) / total);
 }
 
+
+/**
+ * Percentage for the bar of a debt: a paid-off debt is always at 100 %, also
+ * when it was paid off by editing its amount to 0, without any payment.
+ */
+export function debtBarPercent(debt: DebtAmounts & { paidOffAt?: number }): number {
+  return debt.paidOffAt === undefined ? debtPaidPercent(debt) : 100;
+}
+
+const PAID_OFF_DATE = new Intl.DateTimeFormat("ca-ES", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** «11 de des. 2026»: the day a debt was paid off, for «Liquidat el {data}» (US3.4). */
+export function formatPaidOffDate(paidOffAt: number): string {
+  return PAID_OFF_DATE.format(paidOffAt);
+}
+
 /**
  * What has been paid of a debt: the sum of its payments
  * (`debtPayments.listForDebt`), for the debt's edit screen (US3.4).
+ * `netWorth.getDebt` does not return `paidCents` (`list` does); if the backend
+ * adds it, the edit screen can read it from there instead.
  */
 export function sumPaidCents(payments: readonly { amountCents: number }[]): number {
   return payments.reduce((total, payment) => total + payment.amountCents, 0);

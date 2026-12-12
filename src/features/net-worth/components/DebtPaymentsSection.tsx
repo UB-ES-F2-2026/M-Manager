@@ -2,15 +2,16 @@ import { useQuery } from "convex/react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
-import type { Doc } from "../../../../convex/_generated/dataModel";
 import { PlusIcon } from "../../../components/ui/icons";
 import { debtPaymentPath } from "../debtPaymentPath";
 import DebtPaymentHistory from "./DebtPaymentHistory";
+import type { Doc } from "../../../../convex/_generated/dataModel";
+import { sumPaidCents } from "../debtProgress";
 import DebtProgressCard from "./DebtProgressCard";
 
 /**
- * Top of the debt's edit screen (US3.4): while something is pending, the
- * progress card and «Registrar un pagament»; then the history of its payments.
+ * Top of the debt's edit screen (US3.4): the progress card, «Registrar un
+ * pagament» while something is pending, and the history of its payments.
  */
 export default function DebtPaymentsSection({ debt }: { debt: Doc<"debts"> }) {
   const payments = useQuery(api.debtPayments.listForDebt, { debtId: debt._id });
@@ -18,9 +19,7 @@ export default function DebtPaymentsSection({ debt }: { debt: Doc<"debts"> }) {
 
   return (
     <>
-      {debt.paidOffAt === undefined && payments && (
-        <DebtProgressCard debt={debt} payments={payments} />
-      )}
+      {payments && <DebtProgressCard debt={{ ...debt, paidCents: sumPaidCents(payments) }} />}
       {debt.paidOffAt === undefined && (
         <Link
           to={debtPaymentPath(debt._id)}
