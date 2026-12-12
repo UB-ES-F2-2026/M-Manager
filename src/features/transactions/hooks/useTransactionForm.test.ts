@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { TRANSACTION_CATEGORIES } from "../../../../convex/lib/transactionCategories";
+import { formatMoney } from "../../../lib/money";
 import { CATEGORY_LABELS } from "../categoryLabels";
 import { DAY_OF_MONTH_MESSAGE } from "../../../../convex/lib/recurrenceFrequencies";
 import {
@@ -35,7 +36,10 @@ const VALID_FIELDS: TransactionFields = {
   isRecurring: false,
   frequency: "monthly",
   dayOfMonth: "",
+  accountId: "",
 };
+
+const BANK_ID = "asset-bank" as Id<"assets">;
 
 describe("toDateInputValue", () => {
   it("formats a timestamp as YYYY-MM-DD in local time", () => {
@@ -76,11 +80,23 @@ describe("emptyTransactionFields", () => {
       isRecurring: false,
       frequency: "monthly",
       dayOfMonth: "",
+      accountId: "",
     });
+  });
+
+  it("starts with the given account (US3.5)", () => {
+    expect(emptyTransactionFields(NOW, BANK_ID).accountId).toBe(BANK_ID);
   });
 });
 
 describe("parseTransactionFields", () => {
+  it("sends the chosen account and leaves it out for «Sense compte» (US3.5)", () => {
+    expect(parseTransactionFields({ ...VALID_FIELDS, accountId: BANK_ID }, NOW).args).toMatchObject(
+      { accountId: BANK_ID },
+    );
+    expect(parseTransactionFields(VALID_FIELDS, NOW).args).not.toHaveProperty("accountId");
+  });
+
   it("builds the mutation arguments from valid fields", () => {
     expect(parseTransactionFields(VALID_FIELDS, NOW)).toEqual({
       args: {
@@ -153,6 +169,36 @@ describe("getTransactionErrors", () => {
     });
   });
 
+  it("shows the insufficient balance message under «Compte» (US3.5)", () => {
+    const error = new ConvexError({
+      code: "INSUFFICIENT_BALANCE",
+      message: "No hi ha prou saldo al compte.",
+      balanceCents: 3000,
+      accountName: "Compte nòmina",
+    });
+    expect(getTransactionErrors(error)).toEqual({
+      fieldErrors: { accountId: `No hi ha prou saldo a Compte nòmina (${formatMoney(3000)}).` },
+    });
+  });
+
+  it("shows closed and invalid account errors under «Compte» (US3.5)", () => {
+    const closed = new ConvexError({
+      code: "ACCOUNT_CLOSED",
+      message: "El compte Efectiu està tancat.",
+      accountName: "Efectiu",
+    });
+    expect(getTransactionErrors(closed)).toEqual({
+      fieldErrors: { accountId: "El compte Efectiu està tancat." },
+    });
+    const invalid = new ConvexError({
+      code: "INVALID_ACCOUNT",
+      message: "Només es pot fer servir un compte bancari o l'efectiu.",
+    });
+    expect(getTransactionErrors(invalid).fieldErrors.accountId).toBe(
+      "Només es pot fer servir un compte bancari o l'efectiu.",
+    );
+  });
+
   it("shows the not found alert when the edited transaction no longer exists", () => {
     const error = new ConvexError({ code: "NOT_FOUND", message: "No s'ha trobat aquest moviment." });
     expect(getTransactionErrors(error)).toEqual({ fieldErrors: {}, alert: NOT_FOUND_ALERT });
@@ -206,7 +252,14 @@ describe("transactionToFields", () => {
       isRecurring: false,
       frequency: "monthly",
       dayOfMonth: "",
+      accountId: "",
     });
+  });
+
+  it("keeps the stored account so saving does not move it to «Sense compte» (US3.5)", () => {
+    const fields = transactionToFields({ ...STORED, accountId: BANK_ID });
+    expect(fields.accountId).toBe(BANK_ID);
+    expect(parseTransactionFields(fields, STORED.date).args?.accountId).toBe(BANK_ID);
   });
 
   it("starts with the switch on and the saved values of a recurrent transaction", () => {
