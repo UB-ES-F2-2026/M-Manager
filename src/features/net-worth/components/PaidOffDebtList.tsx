@@ -3,15 +3,11 @@ import type { Doc } from "../../../../convex/_generated/dataModel";
 import { initialsFromLabel } from "../../../lib/initialsFromLabel";
 import { formatMoney } from "../../../lib/money";
 import { netWorthEditPath } from "../netWorthEditPath";
+import { formatPaidOffDate } from "../debtProgress";
 
 /** A debt as `netWorth.listPaidOff` returns it. */
 export type PaidOffDebt = Doc<"debts"> & { paidOffAt: number; paidCents: number };
 
-const PAID_OFF_DATE = new Intl.DateTimeFormat("ca-ES", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
 
 /**
  * «Deutes liquidats» on the home screen (US3.4 AC4): paid-off debts no longer
@@ -37,7 +33,7 @@ export default function PaidOffDebtList({ debts }: { debts: PaidOffDebt[] }) {
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium text-slate-900">{debt.concept}</p>
               <p className="text-xs text-slate-500">
-                Liquidat el {PAID_OFF_DATE.format(debt.paidOffAt)}
+                Liquidat el {formatPaidOffDate(debt.paidOffAt)}
               </p>
             </div>
             {debt.paidCents > 0 && (

@@ -1,16 +1,26 @@
-import { debtPaidPercent, type DebtPayment } from "../debtProgress";
+import { debtBarPercent, type DebtAmounts } from "../debtProgress";
 
-type DebtProgressBarProps = DebtPayment & {
+type DebtProgressBarProps = DebtAmounts & {
   /** Debt concept, to name the bar for screen readers. */
   concept: string;
+  /** Hides «X % pagat» when the percentage is already shown next to the bar. */
+  hideLabel?: boolean;
+  /** When the debt was paid off: the bar is then full. */
+  paidOffAt?: number;
 };
 
 /**
  * How much of a debt has been paid (US3.4): same track as the budget bars,
  * filled in green as payments lower what is pending, and «X % pagat».
  */
-export default function DebtProgressBar({ concept, amountCents, paidCents }: DebtProgressBarProps) {
-  const percent = debtPaidPercent({ amountCents, paidCents });
+export default function DebtProgressBar({
+  concept,
+  amountCents,
+  paidCents,
+  hideLabel = false,
+  paidOffAt,
+}: DebtProgressBarProps) {
+  const percent = debtBarPercent({ amountCents, paidCents, paidOffAt });
 
   return (
     <div className="flex items-center gap-2">
@@ -29,7 +39,7 @@ export default function DebtProgressBar({ concept, amountCents, paidCents }: Deb
           style={{ width: `${percent}%` }}
         />
       </div>
-      <span className="shrink-0 text-xs text-slate-500">{percent} % pagat</span>
+      {!hideLabel && <span className="shrink-0 text-xs text-slate-500">{percent} % pagat</span>}
     </div>
   );
 }
