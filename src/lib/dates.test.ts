@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLongDate, formatRelativeDay } from "./dates";
+import { formatLongDate, formatRelativeDay, startOfDay } from "./dates";
 
 const NOW = new Date(2026, 9, 18, 17, 0).getTime();
 
@@ -21,5 +21,14 @@ describe("formatRelativeDay", () => {
 
   it("uses a short date for older days", () => {
     expect(formatRelativeDay(new Date(2026, 9, 1, 12).getTime(), NOW)).toMatch(/^1 d.oct\.?$/);
+  });
+});
+
+describe("startOfDay", () => {
+  it("returns local midnight of the same day", () => {
+    expect(startOfDay(new Date(2026, 11, 12, 23, 59, 59).getTime())).toBe(
+      new Date(2026, 11, 12).getTime(),
+    );
+    expect(startOfDay(new Date(2026, 11, 12).getTime())).toBe(new Date(2026, 11, 12).getTime());
   });
 });

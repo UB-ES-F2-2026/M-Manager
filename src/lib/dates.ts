@@ -27,7 +27,8 @@ export function formatRelativeDay(timestampMs: number, nowMs: number): string {
   return SHORT_DATE.format(timestampMs);
 }
 
-function startOfDay(timestampMs: number): number {
+/** Local midnight of the day of `timestampMs`, in ms. */
+export function startOfDay(timestampMs: number): number {
   const date = new Date(timestampMs);
   date.setHours(0, 0, 0, 0);
   return date.getTime();

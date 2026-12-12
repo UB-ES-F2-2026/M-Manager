@@ -1,6 +1,7 @@
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
+import { startOfDay } from "../../lib/dates";
 import type { HistoryQueryArgs, Transaction } from "./hooks/useTransactionHistory";
 
 /** A transfer as `api.transfers.list` returns it, with both account names (US3.6). */
@@ -58,12 +59,6 @@ export function mergeHistoryEntries(
     const docB = entryDoc(b);
     return docB.date - docA.date || docB._creationTime - docA._creationTime;
   });
-}
-
-function startOfDay(timestampMs: number): number {
-  const date = new Date(timestampMs);
-  date.setHours(0, 0, 0, 0);
-  return date.getTime();
 }
 
 /** Splits a newest-first list of entries into one group per local calendar day. */

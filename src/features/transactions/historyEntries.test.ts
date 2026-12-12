@@ -97,6 +97,23 @@ describe("groupEntriesByDay", () => {
     expect(days[0].entries.map((entry) => entry.kind)).toEqual(["transaction", "transfer"]);
   });
 
+  it("splits the entries at local midnight", () => {
+    const days = groupEntriesByDay(
+      mergeHistoryEntries(
+        [
+          transaction("t-late", new Date(2026, 9, 31, 23, 59)),
+          transaction("t-early", new Date(2026, 10, 1, 0, 1)),
+        ],
+        [],
+      ),
+    );
+
+    expect(days.map((day) => day.dayStartMs)).toEqual([
+      new Date(2026, 10, 1).getTime(),
+      new Date(2026, 9, 31).getTime(),
+    ]);
+  });
+
   it("returns no days when there is nothing", () => {
     expect(groupEntriesByDay([])).toEqual([]);
   });
