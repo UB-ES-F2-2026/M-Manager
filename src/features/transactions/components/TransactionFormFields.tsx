@@ -1,5 +1,7 @@
 import TextField from "../../../components/ui/TextField";
+import type { AccountOption } from "../accountOptions";
 import type { TransactionFieldErrors, TransactionFields } from "../hooks/useTransactionForm";
+import AccountField from "./AccountField";
 import CategoryField from "./CategoryField";
 import RecurrenceFields from "./RecurrenceFields";
 import TransactionTypeToggle from "./TransactionTypeToggle";
@@ -7,17 +9,20 @@ import TransactionTypeToggle from "./TransactionTypeToggle";
 type TransactionFormFieldsProps = {
   fields: TransactionFields;
   fieldErrors: TransactionFieldErrors;
+  /** Choices of the «Compte» dropdown (US3.5). */
+  accounts: readonly AccountOption[];
   disabled: boolean;
   setField: <K extends keyof TransactionFields>(name: K, value: TransactionFields[K]) => void;
 };
 
 /**
- * Type, amount, date, category and concept inputs, and the recurrence switch (US2.5),
- * shared by the new and edit screens.
+ * Type, amount, date, account (US3.5), category and concept inputs, and the
+ * recurrence switch (US2.5), shared by the new and edit screens.
  */
 export default function TransactionFormFields({
   fields,
   fieldErrors,
+  accounts,
   disabled,
   setField,
 }: TransactionFormFieldsProps) {
@@ -47,6 +52,13 @@ export default function TransactionFormFields({
         value={fields.date}
         onChange={(event) => setField("date", event.target.value)}
         error={fieldErrors.date}
+        disabled={disabled}
+      />
+      <AccountField
+        value={fields.accountId}
+        accounts={accounts}
+        onChange={(accountId) => setField("accountId", accountId)}
+        error={fieldErrors.accountId}
         disabled={disabled}
       />
       <CategoryField

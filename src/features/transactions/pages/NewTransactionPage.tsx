@@ -1,12 +1,48 @@
+import { useQuery } from "convex/react";
 import { Link } from "react-router-dom";
+import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
+import SessionLoading from "../../auth/components/SessionLoading";
+import { lastUsedAccountId, selectAccountOptions, type AccountOption } from "../accountOptions";
 import TransactionFormFields from "../components/TransactionFormFields";
 import { useTransactionForm } from "../hooks/useTransactionForm";
 
-/** US2.1: register an income or an expense. */
+/**
+ * US2.1: register an income or an expense. Since US3.5 the movement can come
+ * from one of the user's accounts; it starts with the last account used.
+ */
 export default function NewTransactionPage() {
-  const { fields, errors, isSubmitting, setField, handleSubmit } = useTransactionForm();
+  const netWorth = useQuery(api.netWorth.list);
+  const transactions = useQuery(api.transactions.list, {});
+
+  if (netWorth === undefined || transactions === undefined) {
+    return <SessionLoading />;
+  }
+
+  const accounts = selectAccountOptions(netWorth.assets);
+  return (
+    <NewTransactionForm
+      accounts={accounts}
+      defaultAccountId={lastUsedAccountId(transactions, accounts)}
+    />
+  );
+}
+
+/** Mounted once the accounts have loaded, so the form starts with the right account. */
+function NewTransactionForm({
+  accounts,
+  defaultAccountId,
+}: {
+  accounts: readonly AccountOption[];
+  defaultAccountId: Id<"assets"> | "";
+}) {
+  const { fields, errors, isSubmitting, setField, handleSubmit } = useTransactionForm(
+    undefined,
+    undefined,
+    defaultAccountId,
+  );
   const { fieldErrors, alert } = errors;
 
   return (
@@ -24,6 +60,7 @@ export default function NewTransactionPage() {
           <TransactionFormFields
             fields={fields}
             fieldErrors={fieldErrors}
+            accounts={accounts}
             disabled={isSubmitting}
             setField={setField}
           />

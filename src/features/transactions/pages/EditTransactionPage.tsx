@@ -7,21 +7,24 @@ import type { RecurrenceInput } from "../../../../convex/lib/recurrenceFrequenci
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
 import SessionLoading from "../../auth/components/SessionLoading";
+import { selectAccountOptions, type AccountOption } from "../accountOptions";
 import DeleteTransactionButton from "../components/DeleteTransactionButton";
 import TransactionFormFields from "../components/TransactionFormFields";
 import { useTransactionForm } from "../hooks/useTransactionForm";
 
 /**
  * US2.2: edit one of the user's transactions, reached at /transactions/:transactionId/edit.
- * Also loads its recurrence rule (US2.5) so the switch starts with the saved values.
+ * Also loads its recurrence rule (US2.5) so the switch starts with the saved values,
+ * and the user's accounts for the «Compte» dropdown (US3.5).
  */
 export default function EditTransactionPage() {
   const { transactionId = "" } = useParams();
   const navigate = useNavigate();
   const transaction = useQuery(api.transactions.get, { transactionId });
   const recurrence = useQuery(api.recurring.forTransaction, { transactionId });
+  const netWorth = useQuery(api.netWorth.list);
 
-  if (transaction === undefined || recurrence === undefined) {
+  if (transaction === undefined || recurrence === undefined || netWorth === undefined) {
     return <SessionLoading />;
   }
 
@@ -42,6 +45,7 @@ export default function EditTransactionPage() {
       <EditTransactionForm
         transaction={transaction}
         recurrence={recurrence}
+        accounts={selectAccountOptions(netWorth.assets, transaction.accountId)}
         onDeleted={() => navigate("/", { replace: true })}
       />
     </EditLayout>
@@ -68,10 +72,12 @@ function EditLayout({ children }: { children: ReactNode }) {
 function EditTransactionForm({
   transaction,
   recurrence,
+  accounts,
   onDeleted,
 }: {
   transaction: Doc<"transactions">;
   recurrence: RecurrenceInput | null;
+  accounts: readonly AccountOption[];
   onDeleted: () => void;
 }) {
   const { fields, errors, isSubmitting, setField, handleSubmit } = useTransactionForm(
@@ -87,6 +93,7 @@ function EditTransactionForm({
         <TransactionFormFields
           fields={fields}
           fieldErrors={fieldErrors}
+          accounts={accounts}
           disabled={isSubmitting}
           setField={setField}
         />

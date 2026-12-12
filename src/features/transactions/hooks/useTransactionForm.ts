@@ -3,7 +3,7 @@ import { ConvexError } from "convex/values";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
-import type { Doc } from "../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import {
   DAY_OF_MONTH_MESSAGE,
   type RecurrenceFrequency,
@@ -14,7 +14,7 @@ import {
   type TransactionCategory,
 } from "../../../../convex/lib/transactionCategories";
 import { assertValidAmountCents } from "../../../../convex/lib/validation";
-import { parseMoney } from "../../../lib/money";
+import { formatMoney, parseMoney } from "../../../lib/money";
 import { defaultDayOfMonth, parseDayOfMonth } from "../recurrenceFields";
 
 export type FormAlertMessage = {
@@ -39,6 +39,11 @@ export const NOT_FOUND_ALERT: FormAlertMessage = {
   description: "Potser s'ha eliminat. Torna a la pantalla principal.",
 };
 
+/** «No hi ha prou saldo a {compte} (X €).» (US3.5). */
+export function insufficientBalanceMessage(accountName: string, balanceCents: number): string {
+  return `No hi ha prou saldo a ${accountName} (${formatMoney(balanceCents)}).`;
+}
+
 export type TransactionType = "expense" | "income";
 
 /** Raw form values, as the user types them. */
@@ -55,6 +60,8 @@ export type TransactionFields = {
   frequency: RecurrenceFrequency;
   /** Payment day as typed, "1"–"28". */
   dayOfMonth: string;
+  /** «Compte» dropdown (US3.5): the account, or "" for «Sense compte». */
+  accountId: Id<"assets"> | "";
 };
 
 type ValidatedField = Exclude<keyof TransactionFields, "type" | "isRecurring" | "frequency">;
@@ -68,6 +75,8 @@ export type CreateTransactionArgs = {
   date: number;
   category: TransactionCategory;
   concept: string;
+  /** Missing means «Sense compte» (US3.5). */
+  accountId?: Id<"assets">;
 };
 
 export type TransactionErrors = {
@@ -111,8 +120,14 @@ export function parseDateInput(value: string, nowMs: number): number | null {
   return date.getTime();
 }
 
-/** Empty form: an expense dated today. */
-export function emptyTransactionFields(nowMs: number): TransactionFields {
+/**
+ * Empty form: an expense dated today, from `accountId` (the last account
+ * used, US3.5) or «Sense compte».
+ */
+export function emptyTransactionFields(
+  nowMs: number,
+  accountId: Id<"assets"> | "" = "",
+): TransactionFields {
   return {
     type: "expense",
     amount: "",
@@ -122,6 +137,7 @@ export function emptyTransactionFields(nowMs: number): TransactionFields {
     isRecurring: false,
     frequency: "monthly",
     dayOfMonth: "",
+    accountId,
   };
 }
 
@@ -148,6 +164,7 @@ export function transactionToFields(
     isRecurring: Boolean(recurrence),
     frequency: recurrence?.frequency ?? "monthly",
     dayOfMonth: recurrence ? String(recurrence.dayOfMonth) : "",
+    accountId: transaction.accountId ?? "",
   };
 }
 
@@ -256,7 +273,14 @@ export function parseTransactionFields(
       : { frequency: fields.frequency, dayOfMonth, monthOfYear: new Date(date).getMonth() + 1 };
 
   return {
-    args: { type: fields.type, amountCents, date, category, concept },
+    args: {
+      type: fields.type,
+      amountCents,
+      date,
+      category,
+      concept,
+      ...(fields.accountId === "" ? {} : { accountId: fields.accountId }),
+    },
     recurrence,
     errors,
   };
@@ -267,10 +291,38 @@ const FIELD_BY_ERROR_CODE: Record<string, ValidatedField> = {
   INVALID_DATE: "date",
   INVALID_CONCEPT: "concept",
   INVALID_DAY_OF_MONTH: "dayOfMonth",
+  INVALID_ACCOUNT: "accountId",
+  ACCOUNT_CLOSED: "accountId",
 };
 
-/** Turns an error from `api.transactions.create` or `update` into messages for the form. */
+function isInsufficientBalanceError(
+  data: unknown,
+): data is { code: "INSUFFICIENT_BALANCE"; accountName: string; balanceCents: number } {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    "code" in data &&
+    data.code === "INSUFFICIENT_BALANCE" &&
+    "accountName" in data &&
+    typeof data.accountName === "string" &&
+    "balanceCents" in data &&
+    typeof data.balanceCents === "number"
+  );
+}
+
+/**
+ * Turns an error from `api.transactions.create` or `update` into messages for the form.
+ * Account errors (US3.5) go under «Compte»; a balance that would go below 0 shows
+ * «No hi ha prou saldo a {compte} (X €).».
+ */
 export function getTransactionErrors(error: unknown): TransactionErrors {
+  if (error instanceof ConvexError && isInsufficientBalanceError(error.data)) {
+    return {
+      fieldErrors: {
+        accountId: insufficientBalanceMessage(error.data.accountName, error.data.balanceCents),
+      },
+    };
+  }
   if (error instanceof ConvexError && isCodedError(error.data)) {
     if (error.data.code === "NOT_FOUND") {
       return { fieldErrors: {}, alert: NOT_FOUND_ALERT };
@@ -301,11 +353,13 @@ export function recurrenceUpdateArg(
 /**
  * Form state and submit logic for the new transaction screen (US2.1) and,
  * when `transaction` is given, for editing it (US2.2). `savedRecurrence` is the
- * transaction's saved rule, if any (US2.5).
+ * transaction's saved rule, if any (US2.5). `defaultAccountId` is the account a
+ * new movement starts with (US3.5).
  */
 export function useTransactionForm(
   transaction?: Doc<"transactions">,
   savedRecurrence?: RecurrenceInput | null,
+  defaultAccountId: Id<"assets"> | "" = "",
 ) {
   const createTransaction = useMutation(api.transactions.create);
   const updateTransaction = useMutation(api.transactions.update);
@@ -313,7 +367,7 @@ export function useTransactionForm(
   const [fields, setFields] = useState<TransactionFields>(() =>
     transaction
       ? transactionToFields(transaction, savedRecurrence)
-      : emptyTransactionFields(Date.now()),
+      : emptyTransactionFields(Date.now(), defaultAccountId),
   );
   const [errors, setErrors] = useState<TransactionErrors>({ fieldErrors: {} });
   const [isSubmitting, setIsSubmitting] = useState(false);
