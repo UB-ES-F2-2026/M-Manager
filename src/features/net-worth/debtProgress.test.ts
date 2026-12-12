@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { debtPaidPercent, debtTotalCents } from "./debtProgress";
+import { debtPaidPercent, debtTotalCents, sumPaidCents } from "./debtProgress";
 
 describe("debtTotalCents", () => {
   it("is what has been paid plus what is still pending", () => {
@@ -25,5 +25,15 @@ describe("debtPaidPercent", () => {
   it("is 0 for a debt with no amount at all", () => {
     // A debt paid off by editing its amount to 0, without any payment.
     expect(debtPaidPercent({ amountCents: 0, paidCents: 0 })).toBe(0);
+  });
+});
+
+describe("sumPaidCents", () => {
+  it("adds up the debt's payments", () => {
+    expect(sumPaidCents([{ amountCents: 20000 }, { amountCents: 10000 }])).toBe(30000);
+  });
+
+  it("is 0 before the first payment", () => {
+    expect(sumPaidCents([])).toBe(0);
   });
 });
