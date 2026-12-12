@@ -10,6 +10,7 @@ import RecurringFormFields from "../components/RecurringFormFields";
 import RecurringStatusActions from "../components/RecurringStatusActions";
 import RecurringStatusBadge from "../components/RecurringStatusBadge";
 import { useRecurringForm, type RecurringRule } from "../hooks/useRecurringForm";
+import { RECURRING_LIST_PATH } from "../recurringEditPath";
 import { recurrenceSummary, STATUS_NOTES } from "../recurringStatusTexts";
 
 const TYPE_LABELS = { expense: "Despesa", income: "Ingrés" } as const;
@@ -66,7 +67,7 @@ export default function EditRecurringPage() {
           key={rule._id}
           rule={rule}
           status={rule.status}
-          onSaved={() => navigate("/", { replace: true })}
+          onSaved={() => navigate(RECURRING_LIST_PATH, { replace: true })}
         />
       )}
     </EditRecurringLayout>
@@ -78,7 +79,7 @@ function EditRecurringLayout({ children }: { children: ReactNode }) {
     <main className="flex min-h-screen justify-center bg-white px-6 py-8">
       <div className="flex w-full max-w-sm flex-col gap-6">
         <header className="flex flex-col gap-3">
-          <Link to="/" className="self-start text-sm font-medium text-primary">
+          <Link to={RECURRING_LIST_PATH} className="self-start text-sm font-medium text-primary">
             ← Tornar
           </Link>
           <h1 className="text-2xl font-bold text-slate-900">Editar el recurrent</h1>

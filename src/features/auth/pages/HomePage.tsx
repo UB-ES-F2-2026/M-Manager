@@ -9,6 +9,7 @@ import NetWorthList from "../../net-worth/components/NetWorthList";
 import NetWorthSummaryCard from "../../net-worth/components/NetWorthSummaryCard";
 import { formatMonthLabel, getMonthBounds } from "../../transactions/monthBounds";
 import UpcomingPaymentsList from "../../transactions/components/UpcomingPaymentsList";
+import { RECURRING_LIST_PATH } from "../../transactions/recurringEditPath";
 import { selectRecentTransactions } from "../../transactions/selectRecentTransactions";
 import { getUpcomingRange } from "../../transactions/upcomingPayments";
 import HomeHeader from "../components/HomeHeader";
@@ -54,7 +55,10 @@ export default function HomePage() {
             monthLabel={formatMonthLabel(now)}
           />
         )}
-        <HomeSection title="Pròxims pagaments" action={{ label: "Veure'ls tots", disabled: true }}>
+        <HomeSection
+          title="Pròxims pagaments"
+          action={{ label: "Veure'ls tots", to: RECURRING_LIST_PATH }}
+        >
           <UpcomingPaymentsList payments={upcomingPayments} nowMs={now} />
         </HomeSection>
         <Link

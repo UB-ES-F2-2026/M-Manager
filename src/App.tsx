@@ -17,6 +17,7 @@ import BudgetsPage from "./features/budgets/pages/BudgetsPage";
 import EditRecurringPage from "./features/transactions/pages/EditRecurringPage";
 import EditTransactionPage from "./features/transactions/pages/EditTransactionPage";
 import NewTransactionPage from "./features/transactions/pages/NewTransactionPage";
+import RecurringListPage from "./features/transactions/pages/RecurringListPage";
 import TransactionHistoryPage from "./features/transactions/pages/TransactionHistoryPage";
 
 export default function App() {
@@ -67,6 +68,14 @@ export default function App() {
         element={
           <RequireSession>
             <EditTransactionPage />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/recurring"
+        element={
+          <RequireSession>
+            <RecurringListPage />
           </RequireSession>
         }
       />

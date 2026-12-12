@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recurringEditPath } from "./recurringEditPath";
+import { RECURRING_LIST_PATH, recurringEditPath } from "./recurringEditPath";
 
 describe("recurringEditPath", () => {
   it("points a recurring payment to its edit screen", () => {
@@ -8,5 +8,9 @@ describe("recurringEditPath", () => {
 
   it("gives each recurring payment its own screen", () => {
     expect(recurringEditPath("k17abc")).not.toBe(recurringEditPath("k57xyz"));
+  });
+
+  it("puts the edit screens under the list of recurring payments", () => {
+    expect(recurringEditPath("k17abc").startsWith(`${RECURRING_LIST_PATH}/`)).toBe(true);
   });
 });
