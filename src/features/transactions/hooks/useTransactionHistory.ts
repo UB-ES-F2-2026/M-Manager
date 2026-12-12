@@ -1,6 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
-import type { Doc } from "../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import type { TransactionCategory } from "../../../../convex/lib/transactionCategories";
 
 export type Transaction = Doc<"transactions">;
@@ -17,6 +17,8 @@ export type HistoryFilters = {
   from: string;
   to: string;
   category: TransactionCategory | "";
+  /** «Compte» filter (US3.5): the account, or "" for every movement. */
+  accountId: Id<"assets"> | "";
 };
 
 /** Arguments of `api.transactions.list`. */
@@ -26,7 +28,12 @@ export type HistoryQueryArgs = {
   category?: TransactionCategory;
 };
 
-export const EMPTY_HISTORY_FILTERS: HistoryFilters = { from: "", to: "", category: "" };
+export const EMPTY_HISTORY_FILTERS: HistoryFilters = {
+  from: "",
+  to: "",
+  category: "",
+  accountId: "",
+};
 
 /** Same text the backend uses for INVALID_DATE_RANGE. */
 export const INVALID_RANGE_MESSAGE = "La data d'inici no pot ser posterior a la data de fi.";
@@ -86,7 +93,26 @@ export function buildHistoryQueryArgs(filters: HistoryFilters): {
 
 /** True when at least one filter is set. */
 export function hasActiveFilters(filters: HistoryFilters): boolean {
-  return filters.from !== "" || filters.to !== "" || filters.category !== "";
+  return (
+    filters.from !== "" ||
+    filters.to !== "" ||
+    filters.category !== "" ||
+    filters.accountId !== ""
+  );
+}
+
+/**
+ * Keeps only the movements of one account (US3.5); "" keeps them all.
+ * `transactions.list` has no account argument, so this runs in the client,
+ * after the dates and the category, and combines with them.
+ */
+export function filterByAccount(
+  transactions: Transaction[],
+  accountId: Id<"assets"> | "",
+): Transaction[] {
+  return accountId === ""
+    ? transactions
+    : transactions.filter((transaction) => transaction.accountId === accountId);
 }
 
 /**
@@ -108,8 +134,8 @@ export function groupTransactionsByDay(transactions: Transaction[]): Transaction
 }
 
 /**
- * History of the signed-in user grouped by day (US2.3), filtered by dates
- * and category. `days` is undefined while it loads or when the range is wrong.
+ * History of the signed-in user grouped by day (US2.3), filtered by dates,
+ * category and account (US3.5). `days` is undefined while it loads or when the range is wrong.
  */
 export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FILTERS): {
   days: TransactionDay[] | undefined;
@@ -118,7 +144,10 @@ export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FI
   const { args, rangeError } = buildHistoryQueryArgs(filters);
   const transactions = useQuery(api.transactions.list, args ?? "skip");
   return {
-    days: transactions === undefined ? undefined : groupTransactionsByDay(transactions),
+    days:
+      transactions === undefined
+        ? undefined
+        : groupTransactionsByDay(filterByAccount(transactions, filters.accountId)),
     rangeError,
   };
 }

@@ -3,6 +3,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import {
   buildHistoryQueryArgs,
   EMPTY_HISTORY_FILTERS,
+  filterByAccount,
   groupTransactionsByDay,
   hasActiveFilters,
   INVALID_RANGE_MESSAGE,
@@ -123,5 +124,28 @@ describe("hasActiveFilters", () => {
     expect(hasActiveFilters(EMPTY_HISTORY_FILTERS)).toBe(false);
     expect(hasActiveFilters({ ...EMPTY_HISTORY_FILTERS, from: "2026-11-01" })).toBe(true);
     expect(hasActiveFilters({ ...EMPTY_HISTORY_FILTERS, category: "salary" })).toBe(true);
+    expect(
+      hasActiveFilters({ ...EMPTY_HISTORY_FILTERS, accountId: "bank" as Id<"assets"> }),
+    ).toBe(true);
+  });
+});
+
+describe("filterByAccount", () => {
+  const bank = "bank" as Id<"assets">;
+  const cash = "cash" as Id<"assets">;
+  const fromBank = transaction(new Date(2026, 10, 3), { accountId: bank });
+  const fromCash = transaction(new Date(2026, 10, 2), { accountId: cash });
+  const noAccount = transaction(new Date(2026, 10, 1));
+
+  it("keeps only the movements of the chosen account (US3.5 AC4)", () => {
+    expect(filterByAccount([fromBank, fromCash, noAccount], bank)).toEqual([fromBank]);
+  });
+
+  it("keeps every movement when no account is chosen", () => {
+    expect(filterByAccount([fromBank, fromCash, noAccount], "")).toEqual([
+      fromBank,
+      fromCash,
+      noAccount,
+    ]);
   });
 });

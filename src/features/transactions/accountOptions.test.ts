@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { Doc, Id } from "../../../convex/_generated/dataModel";
-import { accountLabel, lastUsedAccountId, selectAccountOptions } from "./accountOptions";
+import {
+  accountLabel,
+  lastUsedAccountId,
+  selectAccountOptions,
+  selectHistoryAccounts,
+} from "./accountOptions";
 
 function asset(
   id: string,
@@ -43,6 +48,16 @@ describe("selectAccountOptions", () => {
     expect(selectAccountOptions([BANK, OLD], OLD._id).map((option) => option.label)).toEqual([
       "Compte nòmina",
       "Compte antic (tancat)",
+    ]);
+  });
+});
+
+describe("selectHistoryAccounts", () => {
+  it("keeps every bank account and cash, also the closed ones", () => {
+    expect(selectHistoryAccounts([BANK, HOUSE, OLD, CASH]).map((option) => option.label)).toEqual([
+      "Compte nòmina",
+      "Compte antic (tancat)",
+      "Efectiu",
     ]);
   });
 });

@@ -5,11 +5,21 @@ import { CATEGORY_LABELS } from "../categoryLabels";
 import type { Transaction } from "../hooks/useTransactionHistory";
 import { transactionEditPath } from "../transactionEditPath";
 
+type TransactionHistoryItemProps = {
+  transaction: Transaction;
+  /** Label of the movement's account (US3.5), e.g. «Efectiu (tancat)». Missing for «Sense compte». */
+  accountLabel?: string;
+};
+
 /**
- * One row of the history: concept, category and signed amount (income green, expenses red).
- * The row opens the edit screen, where the transaction can also be deleted (US2.2).
+ * One row of the history: concept, category, account (US3.5) and signed amount
+ * (income green, expenses red). The row opens the edit screen, where the
+ * transaction can also be deleted (US2.2).
  */
-export default function TransactionHistoryItem({ transaction }: { transaction: Transaction }) {
+export default function TransactionHistoryItem({
+  transaction,
+  accountLabel,
+}: TransactionHistoryItemProps) {
   const isIncome = transaction.type === "income";
 
   return (
@@ -28,7 +38,10 @@ export default function TransactionHistoryItem({ transaction }: { transaction: T
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium text-slate-900">{transaction.concept}</p>
-          <p className="text-xs text-slate-500">{CATEGORY_LABELS[transaction.category]}</p>
+          <p className="truncate text-xs text-slate-500">
+            {CATEGORY_LABELS[transaction.category]}
+            {accountLabel && ` · ${accountLabel}`}
+          </p>
         </div>
         <p className={`font-semibold ${isIncome ? "text-success" : "text-danger"}`}>
           {formatSignedMoney(transaction.amountCents, transaction.type)}

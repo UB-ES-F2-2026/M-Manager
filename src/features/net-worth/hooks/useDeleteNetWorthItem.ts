@@ -19,14 +19,18 @@ export type NetWorthRemovers = {
   removeDebt: (args: { debtId: Id<"debts"> }) => Promise<unknown>;
 };
 
-function isNotFoundError(
-  error: unknown,
-): error is ConvexError<{ code: "NOT_FOUND"; message: string }> {
+/**
+ * Backend errors whose message is shown as it comes: the item no longer
+ * exists, or it is an account with movements, which can only be closed (US3.5).
+ */
+const SHOWN_ERROR_CODES = ["NOT_FOUND", "ACCOUNT_HAS_MOVEMENTS"];
+
+function isShownError(error: unknown): error is ConvexError<{ code: string; message: string }> {
   return (
     error instanceof ConvexError &&
     typeof error.data === "object" &&
     error.data !== null &&
-    error.data.code === "NOT_FOUND" &&
+    SHOWN_ERROR_CODES.includes(error.data.code) &&
     typeof error.data.message === "string"
   );
 }
@@ -44,7 +48,7 @@ export async function attemptDeleteNetWorthItem(
     }
     return null;
   } catch (error) {
-    if (isNotFoundError(error)) {
+    if (isShownError(error)) {
       return error.data.message;
     }
     return DELETE_ERROR_MESSAGES[target.kind];
