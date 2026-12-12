@@ -7,6 +7,7 @@ import {
   REQUIRED_FIELD_MESSAGE,
 } from "../../transactions/hooks/useTransactionForm";
 import {
+  availableBalanceCents,
   emptyTransferFields,
   getTransferErrors,
   insufficientBalanceMessage,
@@ -14,6 +15,7 @@ import {
   parseTransferFields,
   SAME_ACCOUNT_MESSAGE,
   TRANSFER_SAVE_ERROR_ALERT,
+  transferToFields,
   type TransferFields,
 } from "./useTransferForm";
 
@@ -161,7 +163,89 @@ describe("getTransferErrors", () => {
       alert: TRANSFER_SAVE_ERROR_ALERT,
     });
     expect(
-      getTransferErrors(new ConvexError({ code: "NOT_FOUND", message: "No s'ha trobat aquest compte." })),
+      getTransferErrors(new ConvexError({ code: "UNAUTHENTICATED", message: "Inicia sessió." })),
     ).toEqual({ fieldErrors: {}, alert: TRANSFER_SAVE_ERROR_ALERT });
+  });
+});
+
+// US3.6 · AC4: editing a saved transfer of 200 € from «Compte corrent» to «Estalvi».
+// The balances already include it: 800 € and 700 €.
+const SAVED: Doc<"transfers"> = {
+  _id: "transfer-1" as Id<"transfers">,
+  _creationTime: 0,
+  userId: "user-1" as Id<"users">,
+  fromAccountId: CURRENT,
+  toAccountId: SAVINGS,
+  amountCents: 20000,
+  date: new Date(2026, 11, 11, 9, 45).getTime(),
+  concept: "Estalvi del mes",
+};
+const AFTER_SAVED = [account(CURRENT, "Compte corrent", 80000), account(SAVINGS, "Estalvi", 70000)];
+
+describe("transferToFields", () => {
+  it("fills the form with the saved transfer", () => {
+    expect(transferToFields(SAVED)).toEqual({
+      fromAccountId: CURRENT,
+      toAccountId: SAVINGS,
+      amount: "200,00",
+      date: "2026-12-11",
+      concept: "Estalvi del mes",
+    });
+  });
+
+  it("saves the same values back, keeping the original time of day", () => {
+    const { args } = parseTransferFields(transferToFields(SAVED), SAVED.date, AFTER_SAVED, SAVED);
+    expect(args).toEqual({
+      fromAccountId: CURRENT,
+      toAccountId: SAVINGS,
+      amountCents: 20000,
+      date: SAVED.date,
+      concept: "Estalvi del mes",
+    });
+  });
+});
+
+describe("availableBalanceCents", () => {
+  it("is the balance when creating a transfer", () => {
+    expect(availableBalanceCents(AFTER_SAVED[0])).toBe(80000);
+  });
+
+  it("gives the old origin its amount back and takes it from the old destination", () => {
+    expect(availableBalanceCents(AFTER_SAVED[0], SAVED)).toBe(100000);
+    expect(availableBalanceCents(AFTER_SAVED[1], SAVED)).toBe(50000);
+  });
+});
+
+describe("parseTransferFields · editing", () => {
+  it("counts the saved amount as available again", () => {
+    // 900 € > 800 € left, but the 200 € of the saved transfer come back first.
+    const fields = { ...transferToFields(SAVED), amount: "900" };
+    expect(parseTransferFields(fields, NOW, AFTER_SAVED, SAVED).errors).toEqual({});
+  });
+
+  it("still rejects more than the origin would have", () => {
+    const fields = { ...transferToFields(SAVED), amount: "1001" };
+    expect(parseTransferFields(fields, NOW, AFTER_SAVED, SAVED).errors.amount).toBe(
+      insufficientBalanceMessage("Compte corrent", 100000),
+    );
+  });
+});
+
+describe("getTransferErrors · accounts and editing", () => {
+  it("shows an invalid account above the form, since it can be either account", () => {
+    const message = "Només es pot fer servir un compte bancari o l'efectiu.";
+    expect(getTransferErrors(new ConvexError({ code: "INVALID_ACCOUNT", message }))).toEqual({
+      fieldErrors: {},
+      alert: { title: TRANSFER_SAVE_ERROR_ALERT.title, description: message },
+    });
+  });
+
+  it("says what was not found: the transfer or one of the accounts", () => {
+    for (const message of ["No s'ha trobat aquesta transferència.", "No s'ha trobat aquest compte."]) {
+      expect(getTransferErrors(new ConvexError({ code: "NOT_FOUND", message }))).toEqual({
+        fieldErrors: {},
+        alert: { title: TRANSFER_SAVE_ERROR_ALERT.title, description: message },
+      });
+    }
   });
 });

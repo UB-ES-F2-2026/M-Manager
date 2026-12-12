@@ -2,6 +2,7 @@ import { useState } from "react";
 import BottomNav from "../../../components/layout/BottomNav";
 import { TransferIcon } from "../../../components/ui/icons";
 import { formatRelativeDay } from "../../../lib/dates";
+import TransferHistoryItem from "../../transfers/components/TransferHistoryItem";
 import HistoryFilterBar from "../components/HistoryFilterBar";
 import TransactionHistoryItem from "../components/TransactionHistoryItem";
 import {
@@ -11,7 +12,10 @@ import {
   type HistoryFilters,
 } from "../hooks/useTransactionHistory";
 
-/** US2.3: every transaction of the user, newest first, grouped by day and filterable. */
+/**
+ * US2.3: every transaction of the user, newest first, grouped by day and filterable.
+ * US3.6: transfers between accounts show up too, and open their edit screen.
+ */
 export default function TransactionHistoryPage() {
   const [filters, setFilters] = useState<HistoryFilters>(EMPTY_HISTORY_FILTERS);
   const { days, rangeError } = useTransactionHistory(filters);
@@ -62,9 +66,16 @@ export default function TransactionHistoryPage() {
                 {formatRelativeDay(day.dayStartMs, now)}
               </h2>
               <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                {day.transactions.map((transaction) => (
-                  <TransactionHistoryItem key={transaction._id} transaction={transaction} />
-                ))}
+                {day.entries.map((entry) =>
+                  entry.kind === "transfer" ? (
+                    <TransferHistoryItem key={entry.transfer._id} transfer={entry.transfer} />
+                  ) : (
+                    <TransactionHistoryItem
+                      key={entry.transaction._id}
+                      transaction={entry.transaction}
+                    />
+                  ),
+                )}
               </ul>
             </section>
           ))

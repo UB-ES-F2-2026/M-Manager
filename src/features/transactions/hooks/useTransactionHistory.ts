@@ -2,6 +2,12 @@ import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc } from "../../../../convex/_generated/dataModel";
 import type { TransactionCategory } from "../../../../convex/lib/transactionCategories";
+import {
+  groupEntriesByDay,
+  mergeHistoryEntries,
+  transferListArgs,
+  type HistoryDay,
+} from "../historyEntries";
 
 export type Transaction = Doc<"transactions">;
 
@@ -109,16 +115,22 @@ export function groupTransactionsByDay(transactions: Transaction[]): Transaction
 
 /**
  * History of the signed-in user grouped by day (US2.3), filtered by dates
- * and category. `days` is undefined while it loads or when the range is wrong.
+ * and category, with the transfers between accounts mixed in (US3.6).
+ * `days` is undefined while it loads or when the range is wrong.
  */
 export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FILTERS): {
-  days: TransactionDay[] | undefined;
+  days: HistoryDay[] | undefined;
   rangeError?: string;
 } {
   const { args, rangeError } = buildHistoryQueryArgs(filters);
   const transactions = useQuery(api.transactions.list, args ?? "skip");
+  const transfersArgs = args ? transferListArgs(args) : null;
+  const transfers = useQuery(api.transfers.list, transfersArgs ?? "skip");
+  const isLoading = transactions === undefined || (transfersArgs !== null && transfers === undefined);
   return {
-    days: transactions === undefined ? undefined : groupTransactionsByDay(transactions),
+    days: isLoading
+      ? undefined
+      : groupEntriesByDay(mergeHistoryEntries(transactions, transfers ?? [])),
     rangeError,
   };
 }
