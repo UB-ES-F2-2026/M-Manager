@@ -6,6 +6,7 @@ import BottomNav from "../../../components/layout/BottomNav";
 import { PlusIcon } from "../../../components/ui/icons";
 import HomeBudgetSummary from "../../budgets/components/HomeBudgetSummary";
 import NetWorthList from "../../net-worth/components/NetWorthList";
+import PaidOffDebtList from "../../net-worth/components/PaidOffDebtList";
 import NetWorthSummaryCard from "../../net-worth/components/NetWorthSummaryCard";
 import { formatMonthLabel, getMonthBounds } from "../../transactions/monthBounds";
 import UpcomingPaymentsList from "../../transactions/components/UpcomingPaymentsList";
@@ -26,6 +27,7 @@ export default function HomePage() {
   const user = useQuery(api.users.currentUser);
   const transactions = useQuery(api.transactions.list, {});
   const netWorth = useQuery(api.netWorth.list);
+  const paidOffDebts = useQuery(api.netWorth.listPaidOff);
   const netWorthSummary = useQuery(api.netWorth.summary);
   const [now] = useState(() => Date.now());
   const monthBounds = getMonthBounds(now);
@@ -80,6 +82,12 @@ export default function HomePage() {
           <PlusIcon className="size-4" />
           Afegir un actiu o un deute
         </Link>
+        {paidOffDebts !== undefined && paidOffDebts.length > 0 && (
+          // US3.4 AC4: paid-off debts leave «Actius i deutes» but can still be looked up.
+          <HomeSection title="Deutes liquidats">
+            <PaidOffDebtList debts={paidOffDebts} />
+          </HomeSection>
+        )}
         <HomeSection title="Pressupostos" action={{ label: "Veure'ls tots", to: "/budgets" }}>
           <HomeBudgetSummary budgets={budgets} />
         </HomeSection>
