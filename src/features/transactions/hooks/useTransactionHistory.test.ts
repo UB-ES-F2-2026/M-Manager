@@ -8,6 +8,7 @@ import {
   hasActiveFilters,
   INVALID_RANGE_MESSAGE,
   parseDayInput,
+  withKnownAccount,
   type Transaction,
 } from "./useTransactionHistory";
 
@@ -147,5 +148,20 @@ describe("filterByAccount", () => {
       fromCash,
       noAccount,
     ]);
+  });
+});
+
+describe("withKnownAccount", () => {
+  const bank = "bank" as Id<"assets">;
+  const deleted = "deleted" as Id<"assets">;
+
+  it("keeps the account filter when the account is in the list", () => {
+    const filters = { ...EMPTY_HISTORY_FILTERS, accountId: bank };
+    expect(withKnownAccount(filters, [bank])).toBe(filters);
+  });
+
+  it("ignores an account that is not in the list, e.g. from an old ?account= link", () => {
+    const filters = { ...EMPTY_HISTORY_FILTERS, category: "salary" as const, accountId: deleted };
+    expect(withKnownAccount(filters, [bank])).toEqual({ ...filters, accountId: "" });
   });
 });

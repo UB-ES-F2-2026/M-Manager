@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
+import SecondaryLink from "../../../components/ui/SecondaryLink";
 import SessionLoading from "../../auth/components/SessionLoading";
 import { accountHistoryPath } from "../../transactions/accountHistoryPath";
 import AccountActions from "../components/AccountActions";
@@ -57,12 +58,9 @@ export default function EditNetWorthItemPage({ kind }: EditNetWorthItemPageProps
           title="Aquest compte està tancat"
           description="Un compte tancat ja no es pot editar, però en pots veure els moviments."
         />
-        <Link
-          to={accountHistoryPath(item.asset._id)}
-          className="w-full rounded-lg border border-slate-300 px-4 py-3 text-center text-sm font-semibold text-slate-700"
-        >
+        <SecondaryLink to={accountHistoryPath(item.asset._id)}>
           Veure'n els moviments
-        </Link>
+        </SecondaryLink>
       </EditLayout>
     );
   }

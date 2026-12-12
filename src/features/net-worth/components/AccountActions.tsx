@@ -1,6 +1,6 @@
-import { Link } from "react-router-dom";
 import type { Doc } from "../../../../convex/_generated/dataModel";
 import ConfirmDialog from "../../../components/ui/ConfirmDialog";
+import SecondaryLink from "../../../components/ui/SecondaryLink";
 import { accountHistoryPath } from "../../transactions/accountHistoryPath";
 import { closeBlockedReason, useCloseAccount } from "../hooks/useCloseAccount";
 
@@ -22,12 +22,7 @@ export default function AccountActions({ account, onClosed }: AccountActionsProp
 
   return (
     <div className="flex flex-col gap-3">
-      <Link
-        to={accountHistoryPath(account._id)}
-        className="w-full rounded-lg border border-slate-300 px-4 py-3 text-center text-sm font-semibold text-slate-700"
-      >
-        Veure'n els moviments
-      </Link>
+      <SecondaryLink to={accountHistoryPath(account._id)}>Veure'n els moviments</SecondaryLink>
       <div className="flex flex-col gap-1.5">
         <button
           type="button"

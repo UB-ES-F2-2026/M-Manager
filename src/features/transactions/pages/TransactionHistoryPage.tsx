@@ -14,6 +14,7 @@ import {
   EMPTY_HISTORY_FILTERS,
   hasActiveFilters,
   useTransactionHistory,
+  withKnownAccount,
   type HistoryFilters,
 } from "../hooks/useTransactionHistory";
 
@@ -24,13 +25,20 @@ import {
  */
 export default function TransactionHistoryPage() {
   const [searchParams] = useSearchParams();
-  const [filters, setFilters] = useState<HistoryFilters>(() => ({
+  const [requestedFilters, setFilters] = useState<HistoryFilters>(() => ({
     ...EMPTY_HISTORY_FILTERS,
     accountId: (searchParams.get(HISTORY_ACCOUNT_PARAM) ?? "") as Id<"assets"> | "",
   }));
   const netWorth = useQuery(api.netWorth.list);
   const accounts = netWorth ? selectHistoryAccounts(netWorth.assets) : [];
   const accountLabels = new Map(accounts.map((account) => [account.id, account.label]));
+  // Until the accounts load, the filter from `?account=` is kept as it came.
+  const filters = netWorth
+    ? withKnownAccount(
+        requestedFilters,
+        accounts.map((account) => account.id),
+      )
+    : requestedFilters;
   const { days, rangeError } = useTransactionHistory(filters);
   const [now] = useState(() => Date.now());
   const isFiltered = hasActiveFilters(filters);

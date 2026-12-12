@@ -102,6 +102,20 @@ export function hasActiveFilters(filters: HistoryFilters): boolean {
 }
 
 /**
+ * Leaves the «Compte» filter empty when its account is not one of `accountIds`,
+ * e.g. a `?account=` link to an account that was deleted: the history then
+ * shows every movement, as the dropdown says («Tots els comptes»).
+ */
+export function withKnownAccount(
+  filters: HistoryFilters,
+  accountIds: readonly Id<"assets">[],
+): HistoryFilters {
+  return filters.accountId === "" || accountIds.includes(filters.accountId)
+    ? filters
+    : { ...filters, accountId: "" };
+}
+
+/**
  * Keeps only the movements of one account (US3.5); "" keeps them all.
  * `transactions.list` has no account argument, so this runs in the client,
  * after the dates and the category, and combines with them.
