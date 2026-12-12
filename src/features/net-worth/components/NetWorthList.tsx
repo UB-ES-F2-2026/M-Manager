@@ -21,8 +21,12 @@ const LIST_CLASSES =
 const ROW_CLASSES =
   "flex items-center gap-3 px-4 py-3 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none";
 
-/** Home list of the signed-in user's assets and debts (US3.2). */
-export default function NetWorthList({ assets, debts }: NetWorthListProps) {
+/**
+ * Home list of the signed-in user's assets and debts (US3.2).
+ * Closed accounts are left out (US3.5).
+ */
+export default function NetWorthList({ assets: allAssets, debts }: NetWorthListProps) {
+  const assets = allAssets.filter((asset) => asset.closedAt === undefined);
   if (assets.length === 0 && debts.length === 0) {
     return (
       <p className="rounded-2xl border border-dashed border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">

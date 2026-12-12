@@ -64,4 +64,16 @@ describe("attemptDeleteNetWorthItem", () => {
       attemptDeleteNetWorthItem(removers, { kind: "debt", id: debtId }),
     ).resolves.toBe(DELETE_ERROR_MESSAGES.debt);
   });
+
+  it("explains that an account with movements can only be closed (US3.5)", async () => {
+    const removers = makeRemovers();
+    const message = "Aquest compte té moviments i no es pot esborrar. Tanca'l en lloc d'esborrar-lo.";
+    removers.removeAsset.mockRejectedValue(
+      new ConvexError({ code: "ACCOUNT_HAS_MOVEMENTS", message }),
+    );
+
+    await expect(
+      attemptDeleteNetWorthItem(removers, { kind: "asset", id: assetId }),
+    ).resolves.toBe(message);
+  });
 });

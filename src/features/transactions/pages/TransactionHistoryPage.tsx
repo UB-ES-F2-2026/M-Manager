@@ -1,19 +1,44 @@
+import { useQuery } from "convex/react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import BottomNav from "../../../components/layout/BottomNav";
 import { TransferIcon } from "../../../components/ui/icons";
 import { formatRelativeDay } from "../../../lib/dates";
+import { HISTORY_ACCOUNT_PARAM } from "../accountHistoryPath";
+import { selectHistoryAccounts } from "../accountOptions";
 import HistoryFilterBar from "../components/HistoryFilterBar";
 import TransactionHistoryItem from "../components/TransactionHistoryItem";
 import {
   EMPTY_HISTORY_FILTERS,
   hasActiveFilters,
   useTransactionHistory,
+  withKnownAccount,
   type HistoryFilters,
 } from "../hooks/useTransactionHistory";
 
-/** US2.3: every transaction of the user, newest first, grouped by day and filterable. */
+/**
+ * US2.3: every transaction of the user, newest first, grouped by day and filterable.
+ * US3.5: also by account. `?account=<id>` («Veure'n els moviments») starts the
+ * history already filtered by that account.
+ */
 export default function TransactionHistoryPage() {
-  const [filters, setFilters] = useState<HistoryFilters>(EMPTY_HISTORY_FILTERS);
+  const [searchParams] = useSearchParams();
+  const [requestedFilters, setFilters] = useState<HistoryFilters>(() => ({
+    ...EMPTY_HISTORY_FILTERS,
+    accountId: (searchParams.get(HISTORY_ACCOUNT_PARAM) ?? "") as Id<"assets"> | "",
+  }));
+  const netWorth = useQuery(api.netWorth.list);
+  const accounts = netWorth ? selectHistoryAccounts(netWorth.assets) : [];
+  const accountLabels = new Map(accounts.map((account) => [account.id, account.label]));
+  // Until the accounts load, the filter from `?account=` is kept as it came.
+  const filters = netWorth
+    ? withKnownAccount(
+        requestedFilters,
+        accounts.map((account) => account.id),
+      )
+    : requestedFilters;
   const { days, rangeError } = useTransactionHistory(filters);
   const [now] = useState(() => Date.now());
   const isFiltered = hasActiveFilters(filters);
@@ -25,6 +50,7 @@ export default function TransactionHistoryPage() {
 
         <HistoryFilterBar
           filters={filters}
+          accounts={accounts}
           onChange={setFilters}
           onClear={() => setFilters(EMPTY_HISTORY_FILTERS)}
           rangeError={rangeError}
@@ -43,7 +69,7 @@ export default function TransactionHistoryPage() {
               <>
                 <p className="font-medium text-slate-900">Cap moviment amb aquests filtres</p>
                 <p className="text-sm text-slate-500">
-                  Prova amb unes altres dates o una altra categoria.
+                  Prova amb uns altres filtres.
                 </p>
               </>
             ) : (
@@ -63,7 +89,13 @@ export default function TransactionHistoryPage() {
               </h2>
               <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
                 {day.transactions.map((transaction) => (
-                  <TransactionHistoryItem key={transaction._id} transaction={transaction} />
+                  <TransactionHistoryItem
+                    key={transaction._id}
+                    transaction={transaction}
+                    accountLabel={
+                      transaction.accountId && accountLabels.get(transaction.accountId)
+                    }
+                  />
                 ))}
               </ul>
             </section>

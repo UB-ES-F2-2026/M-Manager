@@ -1,28 +1,34 @@
 import { useId } from "react";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import TextField from "../../../components/ui/TextField";
 import {
   TRANSACTION_CATEGORIES,
   type TransactionCategory,
 } from "../../../../convex/lib/transactionCategories";
+import type { AccountOption } from "../accountOptions";
 import { CATEGORY_LABELS } from "../categoryLabels";
 import { hasActiveFilters, type HistoryFilters } from "../hooks/useTransactionHistory";
 
 type HistoryFilterBarProps = {
   filters: HistoryFilters;
+  /** Choices of the «Compte» filter (US3.5). Without accounts it is not shown. */
+  accounts: readonly AccountOption[];
   onChange: (filters: HistoryFilters) => void;
   onClear: () => void;
   /** Shown under "Fins a" when the dates are the wrong way round. */
   rangeError?: string;
 };
 
-/** Date range and category filters of the history (US2.3). */
+/** Date range, category (US2.3) and account (US3.5) filters of the history. */
 export default function HistoryFilterBar({
   filters,
+  accounts,
   onChange,
   onClear,
   rangeError,
 }: HistoryFilterBarProps) {
   const categoryId = useId();
+  const accountId = useId();
 
   return (
     <section
@@ -70,6 +76,30 @@ export default function HistoryFilterBar({
           ))}
         </select>
       </div>
+
+      {accounts.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={accountId} className="text-sm font-medium text-slate-900">
+            Compte
+          </label>
+          <select
+            id={accountId}
+            name="accountId"
+            value={filters.accountId}
+            onChange={(event) =>
+              onChange({ ...filters, accountId: event.target.value as Id<"assets"> | "" })
+            }
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-primary"
+          >
+            <option value="">Tots els comptes</option>
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {hasActiveFilters(filters) && (
         <button

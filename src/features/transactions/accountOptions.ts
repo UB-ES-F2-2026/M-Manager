@@ -38,6 +38,21 @@ export function selectAccountOptions(
 }
 
 /**
+ * Accounts of the «Compte» filter of the history (US3.5): every bank account
+ * and cash, also the closed ones (as «{nom} (tancat)»), because their
+ * movements are still in the history.
+ */
+export function selectHistoryAccounts(assets: readonly Doc<"assets">[]): AccountOption[] {
+  return assets
+    .filter((asset) => LIQUID_ASSET_TYPES.includes(asset.type))
+    .map((asset) => ({
+      id: asset._id,
+      label: accountLabel(asset),
+      balanceCents: asset.amountCents,
+    }));
+}
+
+/**
  * Account of the movement the user added last (by creation time), if it is
  * still one of `options`; otherwise "" («Sense compte»). Used as the default
  * of a new movement (US3.5).
