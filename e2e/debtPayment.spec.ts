@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { addAccount, euros, section, signUp } from "./helpers.ts";
+import { accountRow, addAccount, chooseAccount, euros, section, signUp } from "./helpers.ts";
 
 /**
  * US3.4: pay a debt from an account, in two payments, until it is paid off.
@@ -28,17 +28,12 @@ async function openPaymentForm(page: Page): Promise<void> {
 /** Fills «Registrar un pagament» and sends it. */
 async function pay(page: Page, amount: string, accountName: string): Promise<void> {
   await page.getByLabel("Import", { exact: true }).fill(amount);
-  // The option also shows the balance, so it is found by name and chosen by its value.
-  const account = page.getByLabel("Compte d'origen");
-  const option = account.locator("option").filter({ hasText: accountName });
-  await account.selectOption(await option.getAttribute("value"));
+  await chooseAccount(page.getByLabel("Compte d'origen"), accountName);
   await page.getByRole("button", { name: "Registrar el pagament" }).click();
 }
 
 test("US3.4 · pay a debt from an account until it is paid off", async ({ page }) => {
   const debtRow = section(page, "Actius i deutes").getByRole("link").filter({ hasText: DEBT });
-  const accountRow = (name: string) =>
-    section(page, "Actius i deutes").getByRole("link").filter({ hasText: name });
 
   await test.step("Ana has 1.000 € in the bank, 50 € in cash and a 500 € debt", async () => {
     await signUp(page, "Ana");
@@ -88,8 +83,8 @@ test("US3.4 · pay a debt from an account until it is paid off", async ({ page }
   await test.step("the debt and the account go down, and net worth stays the same", async () => {
     await page.goto("/");
     await expect(debtRow).toContainText(euros("300,00"));
-    await expect(accountRow(BANK)).toContainText(euros("800,00"));
-    await expect(accountRow(CASH)).toContainText(euros("50,00"));
+    await expect(accountRow(page, BANK)).toContainText(euros("800,00"));
+    await expect(accountRow(page, CASH)).toContainText(euros("50,00"));
     await expectNetWorth(page, "550,00", "850,00");
   });
 
@@ -114,7 +109,7 @@ test("US3.4 · pay a debt from an account until it is paid off", async ({ page }
     await expect(paidOff).toContainText("Liquidat el");
     await expect(paidOff).toContainText(euros("500,00"));
     await expect(debtRow).toHaveCount(0);
-    await expect(accountRow(BANK)).toContainText(euros("500,00"));
+    await expect(accountRow(page, BANK)).toContainText(euros("500,00"));
     await expectNetWorth(page, "550,00", "550,00");
   });
 });
