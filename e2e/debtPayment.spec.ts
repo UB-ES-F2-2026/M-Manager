@@ -1,5 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
-import { accountRow, addAccount, chooseAccount, euros, section, signUp } from "./helpers.ts";
+import {
+  accountRow,
+  addAccount,
+  chooseAccount,
+  euros,
+  expectNetWorth,
+  section,
+  signUp,
+} from "./helpers.ts";
 
 /**
  * US3.4: pay a debt from an account, in two payments, until it is paid off.
@@ -9,15 +17,6 @@ import { accountRow, addAccount, chooseAccount, euros, section, signUp } from ".
 const DEBT = "Préstec del cotxe";
 const BANK = "Compte corrent";
 const CASH = "Cartera";
-
-/** Both amounts of the blue card on the home screen (US3.3). */
-async function expectNetWorth(page: Page, netWorth: string, liquidity: string): Promise<void> {
-  const card = section(page, "Patrimoni net");
-  const amountUnder = (title: string) =>
-    card.getByRole("heading", { name: title }).locator("xpath=following-sibling::p[1]");
-  await expect(amountUnder("Patrimoni net")).toHaveText(euros(netWorth));
-  await expect(amountUnder("Liquiditat")).toHaveText(euros(liquidity));
-}
 
 /** From the debt, opens the payment form and waits for it: the debt screen has its own «Import pendent». */
 async function openPaymentForm(page: Page): Promise<void> {

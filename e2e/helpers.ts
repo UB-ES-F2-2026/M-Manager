@@ -89,6 +89,15 @@ export function accountRow(page: Page, name: string): Locator {
   return section(page, "Actius i deutes").getByRole("link").filter({ hasText: name });
 }
 
+/** Both amounts of the blue card on the home screen (US3.3). */
+export async function expectNetWorth(page: Page, netWorth: string, liquidity: string): Promise<void> {
+  const card = section(page, "Patrimoni net");
+  const amountUnder = (title: string) =>
+    card.getByRole("heading", { name: title }).locator("xpath=following-sibling::p[1]");
+  await expect(amountUnder("Patrimoni net")).toHaveText(euros(netWorth));
+  await expect(amountUnder("Liquiditat")).toHaveText(euros(liquidity));
+}
+
 /**
  * Picks an account by name in a dropdown. Some dropdowns also show the balance
  * in each option, so the option is found by name and chosen by its value.
