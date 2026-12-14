@@ -1,7 +1,13 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it, vi } from "vitest";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { TRANSFER_NOT_PENDING_MESSAGE } from "../../../../convex/groups";
+import {
+  INSUFFICIENT_BALANCE_MESSAGE,
+  INVALID_ACCOUNT_MESSAGE,
+  TRANSFER_NOT_PENDING_MESSAGE,
+} from "../../../../convex/groups";
+import { NO_ACCOUNT } from "../accountOptions";
+import { insufficientBalanceMessage } from "../settleDebtTexts";
 import { attemptSettleDebt, SETTLE_DEBT_ERROR_MESSAGE } from "./useSettleDebt";
 
 const transfer = {
@@ -11,6 +17,8 @@ const transfer = {
   fromName: "Anna",
   toName: "Pau",
 };
+
+const payroll = "asset-payroll" as Id<"assets">;
 
 describe("attemptSettleDebt", () => {
   it("sends the transfer to settleDebt and returns null", async () => {
@@ -62,6 +70,56 @@ describe("attemptSettleDebt", () => {
 
     await expect(attemptSettleDebt(settleDebt, "group-1", transfer)).resolves.toBe(
       SETTLE_DEBT_ERROR_MESSAGE,
+    );
+  });
+});
+
+describe("attemptSettleDebt · «Pagat des de» (US4.5)", () => {
+  it("sends the chosen account as fromAccountId", async () => {
+    const settleDebt = vi.fn().mockResolvedValue("settlement-1");
+
+    await expect(attemptSettleDebt(settleDebt, "group-1", transfer, payroll)).resolves.toBeNull();
+    expect(settleDebt).toHaveBeenCalledWith({
+      groupId: "group-1",
+      fromUserId: "user-anna",
+      toUserId: "user-pau",
+      amountCents: 2550,
+      fromAccountId: payroll,
+    });
+  });
+
+  it("AC4: «Sense compte» sends no account, as in US4.3", async () => {
+    const settleDebt = vi.fn().mockResolvedValue("settlement-1");
+
+    await attemptSettleDebt(settleDebt, "group-1", transfer, NO_ACCOUNT);
+
+    expect(settleDebt.mock.calls[0][0]).not.toHaveProperty("fromAccountId");
+  });
+
+  it("AC1: says which account is short of balance and how much it has", async () => {
+    const settleDebt = vi.fn().mockRejectedValue(
+      new ConvexError({
+        code: "INSUFFICIENT_BALANCE",
+        message: INSUFFICIENT_BALANCE_MESSAGE,
+        accountName: "Compte nòmina",
+        balanceCents: 2000,
+      }),
+    );
+
+    await expect(attemptSettleDebt(settleDebt, "group-1", transfer, payroll)).resolves.toBe(
+      insufficientBalanceMessage("Compte nòmina", 2000),
+    );
+  });
+
+  it("returns the backend message when the account cannot be used", async () => {
+    const settleDebt = vi
+      .fn()
+      .mockRejectedValue(
+        new ConvexError({ code: "INVALID_ACCOUNT", message: INVALID_ACCOUNT_MESSAGE }),
+      );
+
+    await expect(attemptSettleDebt(settleDebt, "group-1", transfer, payroll)).resolves.toBe(
+      INVALID_ACCOUNT_MESSAGE,
     );
   });
 });
