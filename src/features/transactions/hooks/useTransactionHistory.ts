@@ -12,11 +12,25 @@ export type TransactionDay = {
   transactions: Transaction[];
 };
 
+/**
+ * «Tipus de moviment» filter (US2.6): every movement, only the recurring ones
+ * (linked to a recurring payment through `recurringId`) or only the one-off ones.
+ */
+export type MovementKind = "all" | "recurring" | "oneOff";
+
+/** Options of «Tipus de moviment», in the order they are shown. */
+export const MOVEMENT_KIND_OPTIONS: { value: MovementKind; label: string }[] = [
+  { value: "all", label: "Tots" },
+  { value: "recurring", label: "Només recurrents" },
+  { value: "oneOff", label: "Només puntuals" },
+];
+
 /** Filter values as the form holds them: dates as "YYYY-MM-DD", "" when not set. */
 export type HistoryFilters = {
   from: string;
   to: string;
   category: TransactionCategory | "";
+  kind: MovementKind;
 };
 
 /** Arguments of `api.transactions.list`. */
@@ -26,7 +40,12 @@ export type HistoryQueryArgs = {
   category?: TransactionCategory;
 };
 
-export const EMPTY_HISTORY_FILTERS: HistoryFilters = { from: "", to: "", category: "" };
+export const EMPTY_HISTORY_FILTERS: HistoryFilters = {
+  from: "",
+  to: "",
+  category: "",
+  kind: "all",
+};
 
 /** Same text the backend uses for INVALID_DATE_RANGE. */
 export const INVALID_RANGE_MESSAGE = "La data d'inici no pot ser posterior a la data de fi.";
@@ -86,7 +105,32 @@ export function buildHistoryQueryArgs(filters: HistoryFilters): {
 
 /** True when at least one filter is set. */
 export function hasActiveFilters(filters: HistoryFilters): boolean {
-  return filters.from !== "" || filters.to !== "" || filters.category !== "";
+  return (
+    filters.from !== "" || filters.to !== "" || filters.category !== "" || filters.kind !== "all"
+  );
+}
+
+/**
+ * True when the movement belongs to a recurring payment (US2.6): the source
+ * movement or one the app generated from it. Movements from before US2.6 have
+ * no link, so they count as one-off.
+ */
+export function isRecurringTransaction(transaction: Transaction): boolean {
+  return transaction.recurringId !== undefined;
+}
+
+/**
+ * Keeps the movements of the chosen kind (US2.6). Applied on the client because
+ * `transactions.list` only filters by dates and category; it keeps the order.
+ */
+export function filterByKind(transactions: Transaction[], kind: MovementKind): Transaction[] {
+  if (kind === "all") {
+    return transactions;
+  }
+  const wantRecurring = kind === "recurring";
+  return transactions.filter(
+    (transaction) => isRecurringTransaction(transaction) === wantRecurring,
+  );
 }
 
 /**
@@ -108,8 +152,9 @@ export function groupTransactionsByDay(transactions: Transaction[]): Transaction
 }
 
 /**
- * History of the signed-in user grouped by day (US2.3), filtered by dates
- * and category. `days` is undefined while it loads or when the range is wrong.
+ * History of the signed-in user grouped by day (US2.3), filtered by dates and
+ * category (backend) and by movement kind (US2.6, client).
+ * `days` is undefined while it loads or when the range is wrong.
  */
 export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FILTERS): {
   days: TransactionDay[] | undefined;
@@ -118,7 +163,10 @@ export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FI
   const { args, rangeError } = buildHistoryQueryArgs(filters);
   const transactions = useQuery(api.transactions.list, args ?? "skip");
   return {
-    days: transactions === undefined ? undefined : groupTransactionsByDay(transactions),
+    days:
+      transactions === undefined
+        ? undefined
+        : groupTransactionsByDay(filterByKind(transactions, filters.kind)),
     rangeError,
   };
 }

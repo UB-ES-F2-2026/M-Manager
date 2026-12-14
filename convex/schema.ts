@@ -5,6 +5,7 @@ import { assetTypeValidator } from "./lib/assetTypes";
 import { budgetCategoryValidator } from "./lib/budgetCategories";
 import { groupRoleValidator } from "./lib/groupRoles";
 import { recurrenceFrequencyValidator } from "./lib/recurrenceFrequencies";
+import { recurringStatusValidator } from "./lib/recurringStatus";
 import { splitModeValidator } from "./lib/splitModes";
 import { transactionCategoryValidator } from "./lib/transactionCategories";
 
@@ -44,12 +45,20 @@ export default defineSchema({
     category: transactionCategoryValidator,
     /** Short label shown in the history list (e.g. "Supermercat"). */
     concept: v.string(),
+    /**
+     * Recurring payment this movement belongs to (US2.6): the rule that generated it,
+     * or the rule created from it (the source movement). Optional: one-off movements
+     * and those generated before US2.6 have none.
+     */
+    recurringId: v.optional(v.id("recurringTransactions")),
   }).index("by_user_and_date", ["userId", "date"]),
 
   /**
    * Recurrence rule for a movement (US2.5).
-   * Configured from the transaction form; the daily cron materializes a normal
-   * row in `transactions` (without making that new row recurrent).
+   * Created from the transaction form; the daily cron materializes a row in
+   * `transactions` linked to the rule through `recurringId` (US2.6).
+   * Its payment data is edited from «Editar el recurrent» and only affects
+   * future movements (US2.6).
    * `dayOfMonth` is 1–28; `monthOfYear` (1–12) is the anchor month for yearly rules.
    */
   recurringTransactions: defineTable({
@@ -67,6 +76,11 @@ export default defineSchema({
     monthOfYear: v.number(),
     /** Last cron materialization timestamp in ms (dedup for AC3). */
     lastMaterializedAt: v.optional(v.number()),
+    /**
+     * Active, paused or finished (US2.6). Only active rules generate movements.
+     * Optional: rules saved before US2.6 have none and count as active.
+     */
+    status: v.optional(recurringStatusValidator),
   })
     .index("by_user", ["userId"])
     .index("by_source_transaction", ["sourceTransactionId"])
@@ -85,16 +99,41 @@ export default defineSchema({
 
   /**
    * User-owned debts that reduce net worth (US3.2).
-   * Pending amount is positive cents; `dueDate` is a Unix timestamp in milliseconds.
+   * `amountCents` is what is still pending, in positive cents: each payment
+   * (`debtPayments`, US3.4) lowers it, and when it reaches 0 the debt is paid off.
+   * `dueDate` is a Unix timestamp in milliseconds.
    */
   debts: defineTable({
     userId: v.id("users"),
     concept: v.string(),
     amountCents: v.number(),
     dueDate: v.number(),
+    /**
+     * When the debt was paid off, in ms («Liquidat el {data}», US3.4). Paid-off
+     * debts leave «Actius i deutes» and net worth. Optional: pending debts,
+     * including every debt saved before US3.4, have none.
+     */
+    paidOffAt: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
     .index("by_user_and_dueDate", ["userId", "dueDate"]),
+
+  /**
+   * A payment of a debt from one of the user's accounts or cash (US3.4).
+   * It lowers the debt's pending amount and the account's balance at the same time.
+   * It is not a movement: it does not count in «Estalvi del mes» nor in budgets.
+   * `by_debt_and_date` lists a debt's payments by date (the debt's history) and
+   * tells whether a debt has any payment.
+   */
+  debtPayments: defineTable({
+    userId: v.id("users"),
+    debtId: v.id("debts"),
+    /** Asset the money comes from: a bank account or cash (`bankAccount` / `cash`). */
+    accountId: v.id("assets"),
+    amountCents: v.number(),
+    /** Payment date chosen by the user (today by default), in ms; not `_creationTime`. */
+    date: v.number(),
+  }).index("by_debt_and_date", ["debtId", "date"]),
 
   /**
    * Monthly spending limit for one expense category, owned by a single user (US3.1).
