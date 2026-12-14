@@ -11,6 +11,7 @@
 import type * as auth from "../auth.js";
 import type * as budgets from "../budgets.js";
 import type * as crons from "../crons.js";
+import type * as debtPayments from "../debtPayments.js";
 import type * as groups from "../groups.js";
 import type * as http from "../http.js";
 import type * as lib_accountBalance from "../lib/accountBalance.js";
@@ -45,6 +46,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   budgets: typeof budgets;
   crons: typeof crons;
+  debtPayments: typeof debtPayments;
   groups: typeof groups;
   http: typeof http;
   "lib/accountBalance": typeof lib_accountBalance;

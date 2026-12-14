@@ -5,7 +5,12 @@ import {
   type TransactionCategory,
 } from "../../../../convex/lib/transactionCategories";
 import { CATEGORY_LABELS } from "../categoryLabels";
-import { hasActiveFilters, type HistoryFilters } from "../hooks/useTransactionHistory";
+import {
+  hasActiveFilters,
+  MOVEMENT_KIND_OPTIONS,
+  type HistoryFilters,
+  type MovementKind,
+} from "../hooks/useTransactionHistory";
 
 type HistoryFilterBarProps = {
   filters: HistoryFilters;
@@ -15,7 +20,10 @@ type HistoryFilterBarProps = {
   rangeError?: string;
 };
 
-/** Date range and category filters of the history (US2.3). */
+/**
+ * Filters of the history: date range and category (US2.3) and
+ * «Tipus de moviment» (US2.6). They all combine.
+ */
 export default function HistoryFilterBar({
   filters,
   onChange,
@@ -23,6 +31,7 @@ export default function HistoryFilterBar({
   rangeError,
 }: HistoryFilterBarProps) {
   const categoryId = useId();
+  const kindId = useId();
 
   return (
     <section
@@ -66,6 +75,25 @@ export default function HistoryFilterBar({
           {TRANSACTION_CATEGORIES.map((category) => (
             <option key={category} value={category}>
               {CATEGORY_LABELS[category]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={kindId} className="text-sm font-medium text-slate-900">
+          Tipus de moviment
+        </label>
+        <select
+          id={kindId}
+          name="kind"
+          value={filters.kind}
+          onChange={(event) => onChange({ ...filters, kind: event.target.value as MovementKind })}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-primary"
+        >
+          {MOVEMENT_KIND_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
             </option>
           ))}
         </select>

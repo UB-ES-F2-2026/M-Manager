@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 /**
  * "See all" control of a section: a link when its screen exists, or a
  * disabled control with the «Properament» tooltip when the product asks to
- * show it before the screen exists (e.g. «Pròxims pagaments», US2.5).
+ * show it before the screen exists.
  */
 export type HomeSectionAction = { label: string; to: string } | { label: string; disabled: true };
 

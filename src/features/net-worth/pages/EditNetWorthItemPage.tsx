@@ -5,6 +5,7 @@ import { api } from "../../../../convex/_generated/api";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
 import SessionLoading from "../../auth/components/SessionLoading";
+import DebtPaymentsSection from "../components/DebtPaymentsSection";
 import DeleteNetWorthItemButton from "../components/DeleteNetWorthItemButton";
 import NetWorthFormFields from "../components/NetWorthFormFields";
 import type { NetWorthDeleteTarget } from "../hooks/useDeleteNetWorthItem";
@@ -19,7 +20,10 @@ type EditNetWorthItemPageProps = {
   kind: NetWorthKind;
 };
 
-/** US3.2 AC3: edit an asset or a debt. The id comes from the URL. */
+/**
+ * US3.2 AC3: edit an asset or a debt. The id comes from the URL.
+ * A debt also shows «Registrar un pagament» and its payments (US3.4).
+ */
 export default function EditNetWorthItemPage({ kind }: EditNetWorthItemPageProps) {
   const { itemId = "" } = useParams();
   const navigate = useNavigate();
@@ -45,6 +49,7 @@ export default function EditNetWorthItemPage({ kind }: EditNetWorthItemPageProps
 
   return (
     <EditLayout title={TEXTS[kind].title}>
+      {kind === "debt" && debt && <DebtPaymentsSection debt={debt} />}
       {/* Navigates from here: deleting unmounts the form as soon as the query returns null. */}
       <EditNetWorthItemForm item={item} onDeleted={() => navigate("/", { replace: true })} />
     </EditLayout>
@@ -85,6 +90,7 @@ function EditNetWorthItemForm({ item, onDeleted }: { item: NetWorthItem; onDelet
           fieldErrors={fieldErrors}
           disabled={isSubmitting}
           setField={setField}
+          isEditing
         />
 
         <Button type="submit" loading={isSubmitting} className="mt-2">

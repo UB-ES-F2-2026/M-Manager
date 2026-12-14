@@ -15,7 +15,8 @@ import {
   validateSignUpProfile,
 } from "./lib/validation";
 
-const PASSWORD_PROVIDER = "password";
+/** Provider id of the email + password accounts; the account id is the email. */
+export const PASSWORD_PROVIDER = "password";
 
 /**
  * Email + password auth via Convex Auth.
@@ -123,7 +124,7 @@ async function passwordAccountExists(
 }
 
 /** Auth library failures that mean “wrong email or password” (or rate limit). */
-function isAuthCredentialFailure(error: unknown): boolean {
+export function isAuthCredentialFailure(error: unknown): boolean {
   if (!(error instanceof Error)) {
     return false;
   }

@@ -1,18 +1,30 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Id } from "../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { GROUP_NOT_FOUND_MESSAGE, TRANSFER_NOT_PENDING_MESSAGE } from "../../../../convex/groups";
 import { SETTLE_DEBT_ERROR_MESSAGE } from "../hooks/useSettleDebt";
 import GroupSettleUp from "./GroupSettleUp";
 
 // US4.3 · AC3: the «Per saldar» list and the «Saldar deute» dialog, clicked like a user.
-// Only the Convex mutation is replaced; the hook, the dialog and the texts are the real ones.
+// US4.5 · AC1, AC3 and AC4: the debtor also chooses «Pagat des de».
+// Only Convex is replaced: the mutation, `users.currentUser` and `netWorth.list`.
 
 const settleDebt = vi.fn();
-vi.mock("convex/react", () => ({ useMutation: () => settleDebt }));
+let currentUser: { _id: Id<"users"> } | undefined;
+let assets: Doc<"assets">[] | undefined;
+vi.mock("convex/react", () => ({
+  useMutation: () => settleDebt,
+  useQuery: (query: FunctionReference<"query">) => {
+    if (getFunctionName(query) === "users:currentUser") {
+      return currentUser;
+    }
+    return assets && { assets, debts: [] };
+  },
+}));
 
 const ANNA = "user-anna" as Id<"users">;
 const PAU = "user-pau" as Id<"users">;
@@ -25,6 +37,13 @@ const SUMMARY = {
     { fromUserId: MARC, toUserId: PAU, amountCents: 1000, fromName: "Marc", toName: "Pau" },
   ],
 };
+
+const PAYROLL = "asset-payroll" as Id<"assets">;
+const CASH = "asset-cash" as Id<"assets">;
+
+function asset(id: Id<"assets">, name: string, type: Doc<"assets">["type"]): Doc<"assets"> {
+  return { _id: id, _creationTime: 0, userId: ANNA, name, type, amountCents: 10000 };
+}
 
 /** Normalises the non-breaking spaces that `Intl` puts in currency amounts. */
 function text(element: HTMLElement): string {
@@ -50,6 +69,13 @@ async function openDialogFor(user: ReturnType<typeof userEvent.setup>, cardIndex
 
 beforeEach(() => {
   settleDebt.mockReset();
+  // Pau is the creditor of both payments, so by default nobody asks «Pagat des de».
+  currentUser = { _id: PAU };
+  assets = [
+    asset(PAYROLL, "Compte nòmina", "bankAccount"),
+    asset("asset-car" as Id<"assets">, "Cotxe", "vehicle"),
+    asset(CASH, "Efectiu", "cash"),
+  ];
 });
 
 afterEach(cleanup);
@@ -196,5 +222,127 @@ describe("GroupSettleUp · «Saldar deute» dialog", () => {
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     const description = document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
     expect(description?.textContent).toContain("Aquesta acció no es pot desfer.");
+  });
+});
+
+describe("GroupSettleUp · «Pagat des de» (US4.5)", () => {
+  const paidFrom = (dialog: HTMLElement) =>
+    within(dialog).queryByRole("combobox", { name: "Pagat des de" }) as HTMLSelectElement | null;
+  const confirm = (dialog: HTMLElement) =>
+    within(dialog).getByRole("button", { name: "Confirmar pagament" });
+
+  it("AC1: the debtor sees their bank accounts and cash, then «Sense compte»", async () => {
+    const user = userEvent.setup();
+    currentUser = { _id: ANNA };
+    render(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+
+    const select = paidFrom(await openDialogFor(user, 0));
+
+    expect([...(select?.options ?? [])].map((option) => option.text)).toEqual([
+      "Compte nòmina",
+      "Efectiu",
+      "Sense compte",
+    ]);
+    expect(select?.value).toBe(PAYROLL);
+  });
+
+  it("AC1: pays from the chosen account", async () => {
+    const user = userEvent.setup();
+    currentUser = { _id: ANNA };
+    settleDebt.mockResolvedValue("settlement-1");
+    render(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+
+    const dialog = await openDialogFor(user, 0);
+    await user.selectOptions(paidFrom(dialog)!, "Efectiu");
+    await user.click(confirm(dialog));
+
+    expect(settleDebt).toHaveBeenCalledWith({
+      groupId: "group-1",
+      fromUserId: ANNA,
+      toUserId: PAU,
+      amountCents: 2550,
+      fromAccountId: CASH,
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("AC4: «Sense compte» records the payment without an account", async () => {
+    const user = userEvent.setup();
+    currentUser = { _id: ANNA };
+    settleDebt.mockResolvedValue("settlement-1");
+    render(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+
+    const dialog = await openDialogFor(user, 0);
+    await user.selectOptions(paidFrom(dialog)!, "Sense compte");
+    await user.click(confirm(dialog));
+
+    expect(settleDebt.mock.calls[0][0]).not.toHaveProperty("fromAccountId");
+  });
+
+  it("starts at «Sense compte» when the debtor has no accounts", async () => {
+    const user = userEvent.setup();
+    currentUser = { _id: ANNA };
+    assets = [];
+    render(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+
+    const select = paidFrom(await openDialogFor(user, 0));
+
+    expect(select?.selectedOptions[0].text).toBe("Sense compte");
+  });
+
+  it.each([
+    ["the creditor", PAU],
+    ["the debtor of another payment", MARC],
+  ])("AC3: %s does not see the field and sends no account", async (_who, userId) => {
+    const user = userEvent.setup();
+    currentUser = { _id: userId };
+    settleDebt.mockResolvedValue("settlement-1");
+    render(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+
+    const dialog = await openDialogFor(user, 0);
+    expect(paidFrom(dialog)).toBeNull();
+    await user.click(confirm(dialog));
+
+    expect(settleDebt.mock.calls[0][0]).not.toHaveProperty("fromAccountId");
+  });
+
+  it("AC1: shows the balance error and clears it when another account is chosen", async () => {
+    const user = userEvent.setup();
+    currentUser = { _id: ANNA };
+    settleDebt.mockRejectedValue(
+      new ConvexError({
+        code: "INSUFFICIENT_BALANCE",
+        message: "No hi ha prou saldo al compte.",
+        accountName: "Compte nòmina",
+        balanceCents: 2000,
+      }),
+    );
+    render(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+
+    const dialog = await openDialogFor(user, 0);
+    await user.click(confirm(dialog));
+    expect(text(within(dialog).getByRole("alert"))).toBe(
+      "No hi ha prou saldo a Compte nòmina (20,00 €).",
+    );
+
+    await user.selectOptions(paidFrom(dialog)!, "Efectiu");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
+  it("waits for the user and their accounts before letting anyone settle", () => {
+    const button = () =>
+      screen.getAllByRole("button", { name: "Saldar deute" })[0] as HTMLButtonElement;
+    currentUser = undefined;
+    const { rerender } = render(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+    expect(button().disabled).toBe(true);
+
+    currentUser = { _id: ANNA };
+    assets = undefined;
+    rerender(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+    expect(button().disabled).toBe(true);
+
+    assets = [];
+    rerender(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
+    expect(button().disabled).toBe(false);
   });
 });

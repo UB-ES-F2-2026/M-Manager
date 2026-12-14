@@ -2,6 +2,7 @@ import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc } from "../../../../convex/_generated/dataModel";
 import type { TransactionCategory } from "../../../../convex/lib/transactionCategories";
+import { startOfDay } from "../../../lib/dates";
 import {
   groupEntriesByDay,
   mergeHistoryEntries,
@@ -11,11 +12,32 @@ import {
 
 export type Transaction = Doc<"transactions">;
 
+/** Transactions of one calendar day, in the order they came from the backend. */
+export type TransactionDay = {
+  /** Local midnight of the day, in ms. */
+  dayStartMs: number;
+  transactions: Transaction[];
+};
+
+/**
+ * «Tipus de moviment» filter (US2.6): every movement, only the recurring ones
+ * (linked to a recurring payment through `recurringId`) or only the one-off ones.
+ */
+export type MovementKind = "all" | "recurring" | "oneOff";
+
+/** Options of «Tipus de moviment», in the order they are shown. */
+export const MOVEMENT_KIND_OPTIONS: { value: MovementKind; label: string }[] = [
+  { value: "all", label: "Tots" },
+  { value: "recurring", label: "Només recurrents" },
+  { value: "oneOff", label: "Només puntuals" },
+];
+
 /** Filter values as the form holds them: dates as "YYYY-MM-DD", "" when not set. */
 export type HistoryFilters = {
   from: string;
   to: string;
   category: TransactionCategory | "";
+  kind: MovementKind;
 };
 
 /** Arguments of `api.transactions.list`. */
@@ -25,7 +47,12 @@ export type HistoryQueryArgs = {
   category?: TransactionCategory;
 };
 
-export const EMPTY_HISTORY_FILTERS: HistoryFilters = { from: "", to: "", category: "" };
+export const EMPTY_HISTORY_FILTERS: HistoryFilters = {
+  from: "",
+  to: "",
+  category: "",
+  kind: "all",
+};
 
 /** Same text the backend uses for INVALID_DATE_RANGE. */
 export const INVALID_RANGE_MESSAGE = "La data d'inici no pot ser posterior a la data de fi.";
@@ -79,12 +106,58 @@ export function buildHistoryQueryArgs(filters: HistoryFilters): {
 
 /** True when at least one filter is set. */
 export function hasActiveFilters(filters: HistoryFilters): boolean {
-  return filters.from !== "" || filters.to !== "" || filters.category !== "";
+  return (
+    filters.from !== "" || filters.to !== "" || filters.category !== "" || filters.kind !== "all"
+  );
 }
 
 /**
- * History of the signed-in user grouped by day (US2.3), filtered by dates
- * and category, with the transfers between accounts mixed in (US3.6).
+ * True when the movement belongs to a recurring payment (US2.6): the source
+ * movement or one the app generated from it. Movements from before US2.6 have
+ * no link, so they count as one-off.
+ */
+export function isRecurringTransaction(transaction: Transaction): boolean {
+  return transaction.recurringId !== undefined;
+}
+
+/**
+ * Keeps the movements of the chosen kind (US2.6). Applied on the client because
+ * `transactions.list` only filters by dates and category; it keeps the order.
+ */
+export function filterByKind(transactions: Transaction[], kind: MovementKind): Transaction[] {
+  if (kind === "all") {
+    return transactions;
+  }
+  const wantRecurring = kind === "recurring";
+  return transactions.filter(
+    (transaction) => isRecurringTransaction(transaction) === wantRecurring,
+  );
+}
+
+/**
+ * Splits a newest-first list into one group per local calendar day,
+ * keeping the order of the days and of the transactions inside each day.
+ */
+export function groupTransactionsByDay(transactions: Transaction[]): TransactionDay[] {
+  const days: TransactionDay[] = [];
+  for (const transaction of transactions) {
+    const dayStartMs = startOfDay(transaction.date);
+    const current = days.at(-1);
+    if (current && current.dayStartMs === dayStartMs) {
+      current.transactions.push(transaction);
+    } else {
+      days.push({ dayStartMs, transactions: [transaction] });
+    }
+  }
+  return days;
+}
+
+/**
+ * History of the signed-in user grouped by day (US2.3), filtered by dates and
+ * category (backend) and by movement kind (US2.6, client), with the transfers
+ * between accounts mixed in when «Tots» is selected (US3.6). Transfers are left
+ * out of «Només recurrents» / «Només puntuals» and of a category filter, like
+ * in `transferListArgs`.
  * `days` is undefined while it loads or when the range is wrong.
  */
 export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FILTERS): {
@@ -93,13 +166,17 @@ export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FI
 } {
   const { args, rangeError } = buildHistoryQueryArgs(filters);
   const transactions = useQuery(api.transactions.list, args ?? "skip");
-  const transfersArgs = args ? transferListArgs(args) : null;
+  const includeTransfers = filters.kind === "all";
+  const transfersArgs = args && includeTransfers ? transferListArgs(args) : null;
   const transfers = useQuery(api.transfers.list, transfersArgs ?? "skip");
-  const isLoading = transactions === undefined || (transfersArgs !== null && transfers === undefined);
+  const isLoading =
+    transactions === undefined || (transfersArgs !== null && transfers === undefined);
   return {
     days: isLoading
       ? undefined
-      : groupEntriesByDay(mergeHistoryEntries(transactions, transfers ?? [])),
+      : groupEntriesByDay(
+          mergeHistoryEntries(filterByKind(transactions, filters.kind), transfers ?? []),
+        ),
     rangeError,
   };
 }

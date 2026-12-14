@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { LIQUID_ASSET_TYPES } from "./lib/assetTypes";
 import { requireAuthUserId } from "./lib/auth";
 import type { GroupRole } from "./lib/groupRoles";
 import {
@@ -10,6 +11,7 @@ import {
   normalizeGroupCode,
 } from "./lib/groupCodes";
 import { computeBalances, simplifyDebts } from "./lib/balances";
+import { requireOwnedDocument } from "./lib/ownership";
 import { splitByAmounts, splitByPercentages, splitEqually } from "./lib/splitExpense";
 import { assertValidAmountCents, assertValidConcept } from "./lib/validation";
 
@@ -24,7 +26,10 @@ type GroupErrorCode =
   | "TRANSFER_NOT_PENDING"
   | "NOT_ALLOWED"
   | "PENDING_DEBTS"
-  | "GROUP_CLOSED";
+  | "GROUP_CLOSED"
+  | "SETTLEMENT_NOT_PENDING"
+  | "INVALID_ACCOUNT"
+  | "INSUFFICIENT_BALANCE";
 
 export const MAX_GROUP_NAME_LENGTH = 80;
 export const MAX_GROUP_DESCRIPTION_LENGTH = 200;
@@ -368,6 +373,9 @@ function assertParticipants(participants: Id<"users">[], memberIds: Set<string>)
   }
 }
 
+/** Name shown for a payer whose account was deleted (US1.3). */
+export const DELETED_ACCOUNT_NAME = "Compte eliminat";
+
 /**
  * History of a group's expenses for /groups/:groupId (US4.2), most recent
  * first. Each row has what the list shows: concept, amount, who paid, how
@@ -392,7 +400,7 @@ export const listExpenses = query({
     const payerNames = new Map<Id<"users">, string>();
     for (const payerId of new Set(expenses.map((expense) => expense.paidBy))) {
       const payer = await ctx.db.get(payerId);
-      payerNames.set(payerId, payer?.name ?? "");
+      payerNames.set(payerId, payer === null ? DELETED_ACCOUNT_NAME : (payer.name ?? ""));
     }
 
     return expenses.map((expense) => ({
@@ -463,6 +471,66 @@ export const getBalances = query({
 /** Message when the transfer to settle is no longer one of «Per saldar». */
 export const TRANSFER_NOT_PENDING_MESSAGE = "Aquest deute ja no està pendent.";
 
+export const ONLY_DEBTOR_CHOOSES_ACCOUNT_MESSAGE =
+  "Només qui paga pot triar el compte des del qual paga.";
+export const ACCOUNT_NOT_FOUND_MESSAGE = "No s'ha trobat aquest compte.";
+export const INVALID_ACCOUNT_MESSAGE = "Només es pot fer servir un compte bancari o l'efectiu.";
+export const INSUFFICIENT_BALANCE_MESSAGE = "No hi ha prou saldo al compte.";
+
+/**
+ * One of the user's accounts (US3.5): an asset of type `bankAccount` or
+ * `cash`; another user's or a missing one is NOT_FOUND.
+ * Same codes and messages as `requireOwnedAccount` of US3.6
+ * (`convex/lib/accountBalance.ts`), which is not in this branch yet: #255
+ * will replace this copy with the common helper.
+ */
+async function requireOwnedAccount(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  accountId: Id<"assets">,
+): Promise<Doc<"assets">> {
+  const account = await requireOwnedDocument(ctx, userId, accountId, ACCOUNT_NOT_FOUND_MESSAGE);
+  if (!LIQUID_ASSET_TYPES.includes(account.type)) {
+    throwGroupError("INVALID_ACCOUNT", INVALID_ACCOUNT_MESSAGE);
+  }
+  return account;
+}
+
+/**
+ * Adds each delta to its account's balance (the asset's `amountCents`).
+ * Every account is checked before any balance is written. A balance may end
+ * at exactly 0, never below: INSUFFICIENT_BALANCE carries `balanceCents` and
+ * `accountName` for «No hi ha prou saldo a {compte} (X €).».
+ * Same rules as `applyAccountDeltas` of US3.6 (`convex/lib/accountBalance.ts`);
+ * #255 will replace this copy with the common helper.
+ */
+async function applyAccountDeltas(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  deltas: ReadonlyMap<Id<"assets">, number>,
+): Promise<void> {
+  const changes: { account: Doc<"assets">; deltaCents: number }[] = [];
+  for (const [accountId, deltaCents] of deltas) {
+    if (deltaCents === 0) {
+      continue;
+    }
+    const account = await requireOwnedAccount(ctx, userId, accountId);
+    if (account.amountCents + deltaCents < 0) {
+      throw new ConvexError({
+        code: "INSUFFICIENT_BALANCE" satisfies GroupErrorCode,
+        message: INSUFFICIENT_BALANCE_MESSAGE,
+        balanceCents: account.amountCents,
+        accountName: account.name,
+      });
+    }
+    changes.push({ account, deltaCents });
+  }
+
+  for (const { account, deltaCents } of changes) {
+    await ctx.db.patch(account._id, { amountCents: account.amountCents + deltaCents });
+  }
+}
+
 /**
  * «Saldar deute» (US4.3): records that `fromUserId` paid `amountCents` to
  * `toUserId`. Any member can do it, not only the debtor. Expenses are not
@@ -472,6 +540,13 @@ export const TRANSFER_NOT_PENDING_MESSAGE = "Aquest deute ja no està pendent.";
  * transfer at once the second one fails instead of paying twice.
  * Non-members get NOT_FOUND without revealing the group, and a closed group
  * (US4.4) does not accept settlements. Returns the new id.
+ *
+ * «Pagat des de» (US4.5): only the debtor can pass `fromAccountId`, one of
+ * their accounts (NOT_ALLOWED for anyone else, so nobody changes someone
+ * else's account). Its balance goes down by the amount in the same
+ * transaction, and may end at 0 but never below (INSUFFICIENT_BALANCE).
+ * Without it («Sense compte») no account changes. Every new settlement starts
+ * as "pending" until the creditor confirms where the money arrived.
  */
 export const settleDebt = mutation({
   args: {
@@ -479,6 +554,7 @@ export const settleDebt = mutation({
     fromUserId: v.id("users"),
     toUserId: v.id("users"),
     amountCents: v.number(),
+    fromAccountId: v.optional(v.id("assets")),
   },
   handler: async (ctx, args): Promise<Id<"groupSettlements">> => {
     const userId = await requireAuthUserId(ctx);
@@ -501,13 +577,97 @@ export const settleDebt = mutation({
       throwGroupError("TRANSFER_NOT_PENDING", TRANSFER_NOT_PENDING_MESSAGE);
     }
 
+    if (args.fromAccountId !== undefined) {
+      if (userId !== args.fromUserId) {
+        throwGroupError("NOT_ALLOWED", ONLY_DEBTOR_CHOOSES_ACCOUNT_MESSAGE);
+      }
+      await applyAccountDeltas(ctx, userId, new Map([[args.fromAccountId, -args.amountCents]]));
+    }
+
     return await ctx.db.insert("groupSettlements", {
       groupId,
       fromUserId: args.fromUserId,
       toUserId: args.toUserId,
       amountCents: args.amountCents,
       recordedBy: userId,
+      fromAccountId: args.fromAccountId,
+      confirmation: "pending",
     });
+  },
+});
+
+/**
+ * «Pagaments per confirmar» of /groups/:groupId (US4.5): the settlements paid
+ * to the signed-in user that are still waiting for them to confirm, oldest
+ * first, with the debtor's name for «{deutor} t'ha pagat {import}».
+ * Only the creditor sees each one: nobody else can confirm it. Closed groups
+ * still list them, because a pending payment does not stop closing (US4.4).
+ * Only for members: otherwise null, like `get`.
+ */
+export const listPendingConfirmations = query({
+  args: { groupId: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await requireAuthUserId(ctx);
+    const access = await getMemberAccess(ctx, args.groupId, userId);
+    if (access === null) {
+      return null;
+    }
+    const settlements = await ctx.db
+      .query("groupSettlements")
+      .withIndex("by_group", (q) => q.eq("groupId", access.group._id))
+      .collect();
+    const pending = settlements.filter(
+      (settlement) => settlement.toUserId === userId && settlement.confirmation === "pending",
+    );
+    return await Promise.all(
+      pending.map(async (settlement) => {
+        const debtor = await ctx.db.get(settlement.fromUserId);
+        return {
+          _id: settlement._id,
+          fromName: debtor?.name ?? "",
+          amountCents: settlement.amountCents,
+        };
+      }),
+    );
+  },
+});
+
+export const SETTLEMENT_NOT_FOUND_MESSAGE = "No s'ha trobat aquest pagament.";
+export const SETTLEMENT_NOT_PENDING_MESSAGE = "Aquest pagament ja està confirmat.";
+
+/**
+ * «Confirmar recepció» (US4.5): the creditor confirms that a pending
+ * settlement arrived and says where. With `accountId` that account goes up by
+ * the amount; without it («Sense compte») no balance changes. Either way the
+ * settlement becomes "confirmed" and leaves «Pagaments per confirmar».
+ * Group balances do not change: they already counted it when it was recorded.
+ * Only the creditor can confirm, so nobody changes someone else's account;
+ * for anyone else the settlement does not exist (NOT_FOUND, README §7).
+ * Works in a closed group too, because it only touches the creditor's account.
+ */
+export const confirmSettlement = mutation({
+  args: {
+    settlementId: v.id("groupSettlements"),
+    accountId: v.optional(v.id("assets")),
+  },
+  handler: async (ctx, args): Promise<null> => {
+    const userId = await requireAuthUserId(ctx);
+    const settlement = await ctx.db.get(args.settlementId);
+    if (settlement === null || settlement.toUserId !== userId) {
+      return throwGroupError("NOT_FOUND", SETTLEMENT_NOT_FOUND_MESSAGE);
+    }
+    if (settlement.confirmation !== "pending") {
+      throwGroupError("SETTLEMENT_NOT_PENDING", SETTLEMENT_NOT_PENDING_MESSAGE);
+    }
+
+    if (args.accountId !== undefined) {
+      await applyAccountDeltas(ctx, userId, new Map([[args.accountId, settlement.amountCents]]));
+    }
+    await ctx.db.patch(settlement._id, {
+      confirmation: "confirmed",
+      toAccountId: args.accountId,
+    });
+    return null;
   },
 });
 
@@ -586,3 +746,87 @@ export const leave = mutation({
     return null;
   },
 });
+
+/**
+ * Names of the open groups where the user's balance is not 0, sorted by name.
+ * Deleting the account (US1.3) is blocked while there is any, like leaving a
+ * group (US4.4). Closed groups never count: everyone was «En pau» to close them.
+ */
+export async function openGroupsWithPendingBalance(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+): Promise<string[]> {
+  const memberships = await ctx.db
+    .query("groupMembers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  const names: string[] = [];
+  for (const membership of memberships) {
+    const group = await ctx.db.get(membership.groupId);
+    if (group === null || group.closedAt !== undefined) {
+      continue;
+    }
+    const { balances } = await loadBalances(ctx, group._id);
+    const myBalance = balances.find((balance) => balance.userId === userId)?.balanceCents ?? 0;
+    if (myBalance !== 0) {
+      names.push(group.name);
+    }
+  }
+  return names.sort((a, b) => a.localeCompare(b, "ca"));
+}
+
+/**
+ * Takes a user out of every group when they delete the account (US1.3).
+ * - If they were the only member, the group is deleted with its expenses and
+ *   settlements.
+ * - Otherwise their membership goes away and, if they were the Admin, the
+ *   oldest remaining member becomes the Admin.
+ * The group's expenses and settlements are kept, so the others' balances do
+ * not change; the history shows the payer as «Compte eliminat».
+ * The caller checks first that the user has no pending balance in open groups.
+ */
+export async function removeUserFromAllGroups(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+): Promise<void> {
+  const memberships = await ctx.db
+    .query("groupMembers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  for (const membership of memberships) {
+    const groupId = membership.groupId;
+    await ctx.db.delete(membership._id);
+
+    const others = await ctx.db
+      .query("groupMembers")
+      .withIndex("by_group_and_user", (q) => q.eq("groupId", groupId))
+      .collect();
+    if (others.length === 0) {
+      await deleteGroupWithHistory(ctx, groupId);
+      continue;
+    }
+    if (membership.role === "owner") {
+      const oldest = others.reduce((a, b) => (b._creationTime < a._creationTime ? b : a));
+      await ctx.db.patch(oldest._id, { role: "owner" });
+    }
+  }
+}
+
+/** Deletes a group that has no members left, with its expenses and settlements. */
+async function deleteGroupWithHistory(ctx: MutationCtx, groupId: Id<"groups">): Promise<void> {
+  const expenses = await ctx.db
+    .query("groupExpenses")
+    .withIndex("by_group", (q) => q.eq("groupId", groupId))
+    .collect();
+  for (const expense of expenses) {
+    await ctx.db.delete(expense._id);
+  }
+  const settlements = await ctx.db
+    .query("groupSettlements")
+    .withIndex("by_group", (q) => q.eq("groupId", groupId))
+    .collect();
+  for (const settlement of settlements) {
+    await ctx.db.delete(settlement._id);
+  }
+  await ctx.db.delete(groupId);
+}

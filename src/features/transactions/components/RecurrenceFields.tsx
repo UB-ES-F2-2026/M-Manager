@@ -99,7 +99,8 @@ export default function RecurrenceFields({
   );
 }
 
-function FrequencyField({
+/** «Freqüència» dropdown, also used by «Editar el recurrent» (US2.6). */
+export function FrequencyField({
   value,
   onChange,
   disabled,
