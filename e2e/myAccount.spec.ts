@@ -58,8 +58,7 @@ test("US1.3 · change name and password, sign out and delete the account", async
     await logIn(page, ana.email, ana.password);
     await expect(loginError).toBeVisible();
     await logIn(page, ana.email, NEW_PASSWORD);
-    await expect(page).not.toHaveURL(/\/login$/);
-    await page.goto("/");
+    await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Mariona");
   });
 
@@ -76,6 +75,7 @@ test("US1.3 · change name and password, sign out and delete the account", async
     await dialog.getByLabel("Contrasenya", { exact: true }).fill(NEW_PASSWORD);
     await confirm.click();
     await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByText("El teu compte s'ha eliminat.")).toBeVisible();
   });
 
   await test.step("the deleted account can no longer sign in", async () => {

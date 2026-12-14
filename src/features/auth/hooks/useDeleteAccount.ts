@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
 import type { AccountDeletedState } from "../accountDeletedNotice";
 import { getCodedError } from "../accountErrors";
+import { signingOutState } from "../redirectAfterAuth";
 import { LOGIN_ERROR_ALERT } from "./useLoginForm";
 import { REQUIRED_FIELD_MESSAGE, type FormAlertMessage } from "./useRegisterForm";
 
@@ -89,12 +90,14 @@ export function useDeleteAccount() {
       setIsDeleting(false);
       return;
     }
+    const state: AccountDeletedState = { accountDeleted: true };
+    // RequireSession also goes to /login when the session closes: it must keep the notice.
+    navigate(".", { replace: true, state: signingOutState(state) });
     try {
       await signOut();
     } catch {
       // The sessions no longer exist on the server.
     }
-    const state: AccountDeletedState = { accountDeleted: true };
     navigate("/login", { replace: true, state });
   }
 
