@@ -27,3 +27,24 @@ export function settleDebtDescription(transfer: TransferNames & { amountCents: n
     "Aquesta acció no es pot desfer."
   );
 }
+
+/** The chosen account cannot pay the debt (US4.5). `balanceCents` is what it has. */
+export function insufficientBalanceMessage(accountName: string, balanceCents: number): string {
+  return `No hi ha prou saldo a ${accountName} (${formatMoney(balanceCents)}).`;
+}
+
+/** «Pagaments per confirmar» row (US4.5): «{deutor} t'ha pagat {import}». */
+export function pendingPaymentText(payment: { fromName: string; amountCents: number }): string {
+  return `${payerName(payment.fromName)} t'ha pagat ${formatMoney(payment.amountCents)}`;
+}
+
+/** Description of the «Confirmar recepció» dialog (US4.5). */
+export function confirmReceiptDescription(payment: {
+  fromName: string;
+  amountCents: number;
+}): string {
+  return (
+    `Tria a quin compte t'han arribat els ${formatMoney(payment.amountCents)} ` +
+    `que t'ha pagat ${payerName(payment.fromName)}. Aquell compte pujarà l'import.`
+  );
+}

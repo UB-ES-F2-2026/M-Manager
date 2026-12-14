@@ -9,6 +9,7 @@ import GroupExitButton from "../components/GroupExitButton";
 import GroupExpenseHistory from "../components/GroupExpenseHistory";
 import GroupInviteCard from "../components/GroupInviteCard";
 import GroupMemberList from "../components/GroupMemberList";
+import GroupPendingConfirmations from "../components/GroupPendingConfirmations";
 import GroupSettleUp from "../components/GroupSettleUp";
 import { newGroupExpensePath } from "../groupExpensePaths";
 import { groupExitStatus } from "../groupExitStatus";
@@ -19,6 +20,7 @@ import { groupExitStatus } from "../groupExitStatus";
  * US4.3: between those two, «Balanços» and «Per saldar».
  * US4.4: at the end, «Tancar el grup» or «Sortir del grup». A closed group is
  * read-only: no invite code, no «Afegir despesa» and no «Per saldar».
+ * US4.5: «Pagaments per confirmar» for the creditor.
  * `groups.get` returns null for a missing group and for one the user is not
  * in, so both show the same message and nobody learns that the group exists.
  */
@@ -28,6 +30,7 @@ export default function GroupDetailPage() {
   const group = useQuery(api.groups.get, { groupId });
   const expenses = useQuery(api.groups.listExpenses, { groupId });
   const balanceSummary = useQuery(api.groups.getBalances, { groupId });
+  const pendingPayments = useQuery(api.groups.listPendingConfirmations, { groupId });
   const user = useQuery(api.users.currentUser);
 
   const isOpen = group?.closedAt === null;
@@ -80,6 +83,7 @@ export default function GroupDetailPage() {
                 Afegir despesa
               </Link>
             )}
+            <GroupPendingConfirmations payments={pendingPayments} />
             <GroupBalances summary={balanceSummary} />
             {isOpen && <GroupSettleUp groupId={group._id} summary={balanceSummary} />}
             <GroupExpenseHistory expenses={expenses} />
