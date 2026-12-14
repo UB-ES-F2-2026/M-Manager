@@ -7,7 +7,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 export const SETTLE_DEBT_ERROR_MESSAGE = "No s'ha pogut saldar el deute. Torna-ho a provar.";
 
 /** Backend errors whose message is already meant for the user. */
-const USER_FACING_CODES = ["NOT_FOUND", "TRANSFER_NOT_PENDING"];
+const USER_FACING_CODES = ["NOT_FOUND", "TRANSFER_NOT_PENDING", "GROUP_CLOSED"];
 
 /** One of the «Per saldar» transfers returned by `groups.getBalances`. */
 export type SettleTransfer = {
