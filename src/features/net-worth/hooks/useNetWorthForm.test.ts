@@ -127,6 +127,27 @@ describe("parseNetWorthFields · amount", () => {
       amount: ZERO_AMOUNT_MESSAGE,
     });
   });
+
+  it("accepts 0 when editing a debt, which pays it off (US3.4)", () => {
+    const { request, errors } = parseNetWorthFields(
+      { ...VALID_DEBT, amount: "0" },
+      { allowZeroAmount: true },
+    );
+
+    expect(errors).toEqual({});
+    expect(request).toMatchObject({ kind: "debt", args: { amountCents: 0 } });
+  });
+
+  it("still rejects invalid amounts when 0 is allowed", () => {
+    for (const amount of ["abc", "-5", ""]) {
+      const { request, errors } = parseNetWorthFields(
+        { ...VALID_DEBT, amount },
+        { allowZeroAmount: true },
+      );
+      expect(request).toBeNull();
+      expect(errors.amount).toBeDefined();
+    }
+  });
 });
 
 describe("getNetWorthErrors", () => {

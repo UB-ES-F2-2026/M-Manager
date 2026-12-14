@@ -11,6 +11,7 @@ import GroupsPage from "./features/groups/pages/GroupsPage";
 import JoinGroupPage from "./features/groups/pages/JoinGroupPage";
 import NewGroupExpensePage from "./features/groups/pages/NewGroupExpensePage";
 import NewGroupPage from "./features/groups/pages/NewGroupPage";
+import DebtPaymentPage from "./features/net-worth/pages/DebtPaymentPage";
 import EditNetWorthItemPage from "./features/net-worth/pages/EditNetWorthItemPage";
 import NewNetWorthItemPage from "./features/net-worth/pages/NewNetWorthItemPage";
 import BudgetsPage from "./features/budgets/pages/BudgetsPage";
@@ -130,6 +131,14 @@ export default function App() {
         element={
           <RequireSession>
             <EditNetWorthItemPage kind="debt" />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/net-worth/debts/:itemId/pay"
+        element={
+          <RequireSession>
+            <DebtPaymentPage />
           </RequireSession>
         }
       />

@@ -6,11 +6,15 @@ import {
 } from "../hooks/useNetWorthForm";
 import AssetTypeField from "./AssetTypeField";
 
+export const PAID_OFF_HINT = "Si hi poses 0, el deute queda liquidat.";
+
 type NetWorthFormFieldsProps = {
   fields: NetWorthFields;
   fieldErrors: NetWorthFieldErrors;
   disabled: boolean;
   setField: <K extends keyof NetWorthFields>(name: K, value: NetWorthFields[K]) => void;
+  /** Edit screen: a debt's pending amount can be set to 0 to pay it off (US3.4). */
+  isEditing?: boolean;
 };
 
 /** Asset or debt fields shared by the new and edit screens; which ones depends on `fields.kind`. */
@@ -19,6 +23,7 @@ export default function NetWorthFormFields({
   fieldErrors,
   disabled,
   setField,
+  isEditing = false,
 }: NetWorthFormFieldsProps) {
   const isAsset = fields.kind === "asset";
 
@@ -52,6 +57,7 @@ export default function NetWorthFormFields({
         value={fields.amount}
         onChange={(event) => setField("amount", event.target.value)}
         error={fieldErrors.amount}
+        hint={isEditing && !isAsset ? PAID_OFF_HINT : undefined}
         trailing={<span className="pr-3 text-sm text-slate-500">€</span>}
         disabled={disabled}
       />
