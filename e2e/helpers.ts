@@ -81,5 +81,38 @@ export async function addAccount(
   await page.getByRole("button", { name: "Desar actiu" }).click();
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(section(page, "Actius i deutes").getByRole("link").filter({ hasText: name })).toBeVisible();
+  await expect(accountRow(page, name)).toBeVisible();
+}
+
+/** The row of an account in «Actius i deutes» (home screen), with its balance. */
+export function accountRow(page: Page, name: string): Locator {
+  return section(page, "Actius i deutes").getByRole("link").filter({ hasText: name });
+}
+
+/**
+ * Picks an account by name in a dropdown. Some dropdowns also show the balance
+ * in each option, so the option is found by name and chosen by its value.
+ */
+export async function chooseAccount(dropdown: Locator, name: string): Promise<void> {
+  const option = dropdown.locator("option").filter({ hasText: name });
+  await dropdown.selectOption(await option.getAttribute("value"));
+}
+
+/** Creates a group (US4.1), leaves the page on its detail and returns the invite code. */
+export async function createGroup(page: Page, name: string): Promise<string> {
+  await page.goto("/groups/new");
+  await page.getByLabel("Nom").fill(name);
+  await page.getByRole("button", { name: "Crear grup" }).click();
+
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  const code = page.getByText("Codi del grup").locator("xpath=following-sibling::p");
+  return (await code.innerText()).trim();
+}
+
+/** Joins a group with its invite code (US4.1) and leaves the page on its detail. */
+export async function joinGroup(page: Page, code: string, name: string): Promise<void> {
+  await page.goto("/groups/join");
+  await page.getByLabel("Codi del grup").fill(code);
+  await page.getByRole("button", { name: "Unir-me" }).click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
 }
