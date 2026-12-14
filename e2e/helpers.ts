@@ -66,3 +66,20 @@ export function euros(amount: string): RegExp {
 export function section(page: Page, title: string): Locator {
   return page.locator("section").filter({ has: page.getByRole("heading", { name: title }) });
 }
+
+/** Adds a bank account or cash with a balance (US3.2), typed as «1000», and goes back to the home screen. */
+export async function addAccount(
+  page: Page,
+  name: string,
+  amount: string,
+  type: "Compte bancari" | "Efectiu" = "Compte bancari",
+): Promise<void> {
+  await page.goto("/net-worth/new");
+  await page.getByLabel("Nom").fill(name);
+  await page.getByLabel("Tipus d'actiu").selectOption({ label: type });
+  await page.getByLabel("Valor").fill(amount);
+  await page.getByRole("button", { name: "Desar actiu" }).click();
+
+  await expect(page).toHaveURL(/\/$/);
+  await expect(section(page, "Actius i deutes").getByRole("link").filter({ hasText: name })).toBeVisible();
+}
