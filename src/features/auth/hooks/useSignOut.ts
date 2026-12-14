@@ -1,6 +1,7 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { signingOutState } from "../redirectAfterAuth";
 
 export const SIGN_OUT_ERROR_MESSAGE =
   "No s'ha pogut tancar la sessió. Torna-ho a provar.";
@@ -25,10 +26,13 @@ export function useSignOut() {
   async function handleSignOut() {
     setIsSigningOut(true);
     setError(null);
+    // The next sign-in starts at the home screen, not back on this page.
+    navigate(".", { replace: true, state: signingOutState(null) });
     if (await attemptSignOut(signOut)) {
       navigate("/login", { replace: true });
       return;
     }
+    navigate(".", { replace: true, state: null });
     setError(SIGN_OUT_ERROR_MESSAGE);
     setIsSigningOut(false);
   }
