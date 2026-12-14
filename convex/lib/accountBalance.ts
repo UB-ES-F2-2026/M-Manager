@@ -5,7 +5,10 @@ import { LIQUID_ASSET_TYPES } from "./assetTypes";
 import { requireOwnedDocument } from "./ownership";
 
 /** Errors of an account balance change, besides NOT_FOUND. */
-export type AccountBalanceErrorCode = "INVALID_ACCOUNT" | "INSUFFICIENT_BALANCE";
+export type AccountBalanceErrorCode =
+  | "INVALID_ACCOUNT"
+  | "INSUFFICIENT_BALANCE"
+  | "ACCOUNT_CLOSED";
 
 export const ACCOUNT_NOT_FOUND_MESSAGE = "No s'ha trobat aquest compte.";
 
@@ -42,6 +45,9 @@ export async function requireOwnedAccount(
  *
  * Callers that move money between accounts add up the deltas per account
  * first, so an edit that leaves an account unchanged never fails on it.
+ * Accounts whose net change is 0 are skipped, so an edit that does not touch
+ * the money never fails, even on a closed account.
+ * A closed account's balance cannot change: `ACCOUNT_CLOSED` (US3.5 / #255).
  */
 export async function applyAccountDeltas(
   ctx: MutationCtx,
@@ -54,6 +60,13 @@ export async function applyAccountDeltas(
       continue;
     }
     const account = await requireOwnedAccount(ctx, userId, accountId);
+    if (account.closedAt !== undefined) {
+      throw new ConvexError({
+        code: "ACCOUNT_CLOSED" satisfies AccountBalanceErrorCode,
+        message: `El compte ${account.name} està tancat.`,
+        accountName: account.name,
+      });
+    }
     if (account.amountCents + deltaCents < 0) {
       throw new ConvexError({
         code: "INSUFFICIENT_BALANCE" satisfies AccountBalanceErrorCode,

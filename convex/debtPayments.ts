@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { LIQUID_ASSET_TYPES } from "./lib/assetTypes";
+import { applyAccountDeltas, requireOwnedAccount } from "./lib/accountBalance";
 import { requireAuthUserId } from "./lib/auth";
 import { requireOwnedDocument } from "./lib/ownership";
 import { assertValidAmountCents, assertValidDate } from "./lib/validation";
@@ -10,7 +10,8 @@ type DebtPaymentErrorCode =
   | "INVALID_ACCOUNT"
   | "DEBT_PAID_OFF"
   | "AMOUNT_EXCEEDS_DEBT"
-  | "INSUFFICIENT_BALANCE";
+  | "INSUFFICIENT_BALANCE"
+  | "ACCOUNT_CLOSED";
 
 /**
  * Throws a debt payment error. `extra` carries the numbers the UI needs to
@@ -39,7 +40,8 @@ function throwDebtPaymentError(
  * if a check fails nothing is saved (AC3). The amount cannot exceed what is
  * pending (`AMOUNT_EXCEEDS_DEBT` + `pendingCents`) nor the account's balance
  * (`INSUFFICIENT_BALANCE` + `balanceCents` + `accountName`); paying the whole
- * balance is allowed and leaves the account at 0.
+ * balance is allowed and leaves the account at 0. A closed account cannot be
+ * charged (`ACCOUNT_CLOSED`, #255).
  *
  * Returns the id of the new payment.
  */
@@ -59,19 +61,8 @@ export const record = mutation({
       debtId,
       "No s'ha trobat aquest deute.",
     );
-    const account = await requireOwnedDocument(
-      ctx,
-      userId,
-      accountId,
-      "No s'ha trobat aquest compte.",
-    );
+    await requireOwnedAccount(ctx, userId, accountId);
 
-    if (!LIQUID_ASSET_TYPES.includes(account.type)) {
-      throwDebtPaymentError(
-        "INVALID_ACCOUNT",
-        "Només es pot pagar des d'un compte bancari o des de l'efectiu.",
-      );
-    }
     if (debt.paidOffAt !== undefined) {
       throwDebtPaymentError("DEBT_PAID_OFF", "Aquest deute ja està liquidat.");
     }
@@ -84,15 +75,10 @@ export const record = mutation({
         { pendingCents: debt.amountCents },
       );
     }
-    if (amountCents > account.amountCents) {
-      throwDebtPaymentError(
-        "INSUFFICIENT_BALANCE",
-        "No hi ha prou saldo al compte.",
-        { balanceCents: account.amountCents, accountName: account.name },
-      );
-    }
 
     const pendingCents = debt.amountCents - amountCents;
+
+    await applyAccountDeltas(ctx, userId, new Map([[accountId, -amountCents]]));
 
     const paymentId = await ctx.db.insert("debtPayments", {
       userId,
@@ -104,9 +90,6 @@ export const record = mutation({
     await ctx.db.patch(debtId, {
       amountCents: pendingCents,
       ...(pendingCents === 0 ? { paidOffAt: date } : {}),
-    });
-    await ctx.db.patch(accountId, {
-      amountCents: account.amountCents - amountCents,
     });
 
     return paymentId;
