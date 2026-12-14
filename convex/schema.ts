@@ -181,7 +181,12 @@ export default defineSchema({
     amountCents: v.number(),
     /** Payment date chosen by the user (today by default), in ms; not `_creationTime`. */
     date: v.number(),
-  }).index("by_debt_and_date", ["debtId", "date"]),
+  })
+    .index("by_debt_and_date", ["debtId", "date"])
+    /** Whether an account was used in a debt payment (#255 / removeAsset). */
+    .index("by_account", ["accountId"])
+    /** Cascade delete when the user removes their account (#255). */
+    .index("by_user", ["userId"]),
 
   /**
    * Monthly spending limit for one expense category, owned by a single user (US3.1).
@@ -292,5 +297,10 @@ export default defineSchema({
      * the creditor confirms with «Sense compte».
      */
     toAccountId: v.optional(v.id("assets")),
-  }).index("by_group", ["groupId"]),
+  })
+    .index("by_group", ["groupId"])
+    /** Whether an account was used as the debtor's «Pagat des de» (#255). */
+    .index("by_from_account", ["fromAccountId"])
+    /** Whether an account was used as the creditor's «Rebut a» (#255). */
+    .index("by_to_account", ["toAccountId"]),
 });

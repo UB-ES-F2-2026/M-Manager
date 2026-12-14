@@ -184,6 +184,20 @@ export const deleteAccountData = internalMutation({
     await deleteAll(
       ctx,
       await ctx.db
+        .query("transfers")
+        .withIndex("by_user_and_date", (q) => q.eq("userId", userId))
+        .collect(),
+    );
+    await deleteAll(
+      ctx,
+      await ctx.db
+        .query("debtPayments")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect(),
+    );
+    await deleteAll(
+      ctx,
+      await ctx.db
         .query("recurringTransactions")
         .withIndex("by_user", (q) => q.eq("userId", userId))
         .collect(),

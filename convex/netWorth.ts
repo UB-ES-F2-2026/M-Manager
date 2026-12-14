@@ -95,7 +95,11 @@ function assertAssetAmountCents(type: AssetType, amountCents: number): void {
   }
 }
 
-/** Whether any movement uses this account (US3.5). */
+/**
+ * Whether this account appears in any personal movement, transfer, debt
+ * payment or group settlement (US3.5 / #255). Used before deleting the
+ * account or changing its type away from bank/cash.
+ */
 async function accountHasMovements(
   ctx: QueryCtx,
   accountId: Id<"assets">,
@@ -104,7 +108,42 @@ async function accountHasMovements(
     .query("transactions")
     .withIndex("by_account_and_date", (q) => q.eq("accountId", accountId))
     .first();
-  return movement !== null;
+  if (movement !== null) {
+    return true;
+  }
+  const transferFrom = await ctx.db
+    .query("transfers")
+    .withIndex("by_from_account_and_date", (q) => q.eq("fromAccountId", accountId))
+    .first();
+  if (transferFrom !== null) {
+    return true;
+  }
+  const transferTo = await ctx.db
+    .query("transfers")
+    .withIndex("by_to_account_and_date", (q) => q.eq("toAccountId", accountId))
+    .first();
+  if (transferTo !== null) {
+    return true;
+  }
+  const debtPayment = await ctx.db
+    .query("debtPayments")
+    .withIndex("by_account", (q) => q.eq("accountId", accountId))
+    .first();
+  if (debtPayment !== null) {
+    return true;
+  }
+  const settlementFrom = await ctx.db
+    .query("groupSettlements")
+    .withIndex("by_from_account", (q) => q.eq("fromAccountId", accountId))
+    .first();
+  if (settlementFrom !== null) {
+    return true;
+  }
+  const settlementTo = await ctx.db
+    .query("groupSettlements")
+    .withIndex("by_to_account", (q) => q.eq("toAccountId", accountId))
+    .first();
+  return settlementTo !== null;
 }
 
 function throwAccountClosed(): never {

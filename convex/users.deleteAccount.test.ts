@@ -91,17 +91,38 @@ async function seedPersonalData(t: TestConvex, userId: Id<"users">) {
       dayOfMonth: 1,
       monthOfYear: 12,
     });
-    await ctx.db.insert("assets", {
+    const accountId = await ctx.db.insert("assets", {
       userId,
       name: "Compte",
       type: "bankAccount",
       amountCents: 50000,
     });
-    await ctx.db.insert("debts", {
+    const otherAccountId = await ctx.db.insert("assets", {
+      userId,
+      name: "Efectiu",
+      type: "cash",
+      amountCents: 10000,
+    });
+    await ctx.db.insert("transfers", {
+      userId,
+      fromAccountId: accountId,
+      toAccountId: otherAccountId,
+      amountCents: 500,
+      date: Date.UTC(2026, 11, 2),
+      concept: "Traspas",
+    });
+    const debtId = await ctx.db.insert("debts", {
       userId,
       concept: "Préstec",
       amountCents: 20000,
       dueDate: Date.UTC(2027, 0, 1),
+    });
+    await ctx.db.insert("debtPayments", {
+      userId,
+      debtId,
+      accountId,
+      amountCents: 1000,
+      date: Date.UTC(2026, 11, 3),
     });
     await ctx.db.insert("budgets", { userId, category: "groceries", amountCents: 30000 });
   });
@@ -114,6 +135,8 @@ function countPersonalData(t: TestConvex, userId: Id<"users">) {
       rows.filter((row) => row.userId === userId).length;
     return {
       transactions: mine(await ctx.db.query("transactions").collect()),
+      transfers: mine(await ctx.db.query("transfers").collect()),
+      debtPayments: mine(await ctx.db.query("debtPayments").collect()),
       recurringTransactions: mine(await ctx.db.query("recurringTransactions").collect()),
       assets: mine(await ctx.db.query("assets").collect()),
       debts: mine(await ctx.db.query("debts").collect()),
@@ -122,8 +145,24 @@ function countPersonalData(t: TestConvex, userId: Id<"users">) {
   });
 }
 
-const ONE_OF_EACH = { transactions: 1, recurringTransactions: 1, assets: 1, debts: 1, budgets: 1 };
-const NONE = { transactions: 0, recurringTransactions: 0, assets: 0, debts: 0, budgets: 0 };
+const ONE_OF_EACH = {
+  transactions: 1,
+  transfers: 1,
+  debtPayments: 1,
+  recurringTransactions: 1,
+  assets: 2,
+  debts: 1,
+  budgets: 1,
+};
+const NONE = {
+  transactions: 0,
+  transfers: 0,
+  debtPayments: 0,
+  recurringTransactions: 0,
+  assets: 0,
+  debts: 0,
+  budgets: 0,
+};
 
 function createGroup(owner: User, name: string) {
   return owner.client.mutation(api.groups.create, { name });
