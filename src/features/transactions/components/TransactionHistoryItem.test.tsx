@@ -6,8 +6,6 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import type { Transaction } from "../hooks/useTransactionHistory";
 import TransactionHistoryItem from "./TransactionHistoryItem";
 
-// US2.6: recurring movements carry the «Recurrent» label in the history.
-
 afterEach(cleanup);
 
 function transaction(overrides: Partial<Transaction> = {}): Transaction {
@@ -24,15 +22,15 @@ function transaction(overrides: Partial<Transaction> = {}): Transaction {
   };
 }
 
-function renderItem(item: Transaction) {
+function renderItem(item: Transaction, accountLabel?: string) {
   render(
     <MemoryRouter>
       <ul>
-        <TransactionHistoryItem transaction={item} />
+        <TransactionHistoryItem transaction={item} accountLabel={accountLabel} />
       </ul>
     </MemoryRouter>,
   );
-  return screen.getByRole("link", { name: /Netflix/ });
+  return screen.getByRole("link", { name: new RegExp(item.concept) });
 }
 
 describe("TransactionHistoryItem", () => {
@@ -48,5 +46,28 @@ describe("TransactionHistoryItem", () => {
 
     expect(row.textContent).toContain("Subscripcions");
     expect(screen.queryByText("Recurrent")).toBeNull();
+  });
+
+  it("shows the account next to the category, also when it is closed (US3.5)", () => {
+    const row = renderItem(
+      transaction({ category: "groceries", concept: "Compra setmanal" }),
+      "Compte antic (tancat)",
+    );
+
+    expect(row.textContent).toContain("Supermercat · Compte antic (tancat)");
+  });
+
+  it("shows category, account and «Recurrent» together when both apply", () => {
+    const row = renderItem(
+      transaction({
+        recurringId: "rule1" as Id<"recurringTransactions">,
+        category: "groceries",
+        concept: "Compra setmanal",
+      }),
+      "Caixa (tancat)",
+    );
+
+    expect(row.textContent).toContain("Supermercat · Caixa (tancat) · Recurrent");
+    expect(screen.getByText("Recurrent")).toBeTruthy();
   });
 });

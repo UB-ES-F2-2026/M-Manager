@@ -12,7 +12,9 @@ afterEach(cleanup);
 function renderBar(filters: HistoryFilters) {
   const onChange = vi.fn();
   const onClear = vi.fn();
-  render(<HistoryFilterBar filters={filters} onChange={onChange} onClear={onClear} />);
+  render(
+    <HistoryFilterBar filters={filters} accounts={[]} onChange={onChange} onClear={onClear} />,
+  );
   return { onChange, onClear };
 }
 

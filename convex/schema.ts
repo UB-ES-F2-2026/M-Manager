@@ -15,6 +15,7 @@ import { transactionCategoryValidator } from "./lib/transactionCategories";
  * + assets and debts (US3.2) + recurring movement rules (US2.5) + budgets (US3.1)
  * + groups and their members (US4.1) + shared group expenses (US4.2)
  * + settlements between members (US4.3) + closed groups (US4.4)
+ * + the account each movement uses (US3.5)
  * + transfers between the user's own accounts (US3.6).
  */
 export default defineSchema({
@@ -37,6 +38,8 @@ export default defineSchema({
    * Money movements (income or expense) owned by a single user (US2.1).
    * Amounts are always positive cents; `type` says whether it is income or expense.
    * `date` is a Unix timestamp in milliseconds.
+   * `by_account_and_date` lists an account's movements by date (the «Compte»
+   * filter in the history) and tells whether an account has any movement (US3.5).
    */
   transactions: defineTable({
     userId: v.id("users"),
@@ -47,12 +50,21 @@ export default defineSchema({
     /** Short label shown in the history list (e.g. "Supermercat"). */
     concept: v.string(),
     /**
+     * Bank account or cash the money goes out of or into (US3.5): an asset of
+     * type `bankAccount` or `cash`. An expense lowers its balance and an income
+     * raises it. Optional: «Sense compte» movements, including every movement
+     * saved before US3.5, have none and change no balance.
+     */
+    accountId: v.optional(v.id("assets")),
+    /**
      * Recurring payment this movement belongs to (US2.6): the rule that generated it,
      * or the rule created from it (the source movement). Optional: one-off movements
      * and those generated before US2.6 have none.
      */
     recurringId: v.optional(v.id("recurringTransactions")),
-  }).index("by_user_and_date", ["userId", "date"]),
+  })
+    .index("by_user_and_date", ["userId", "date"])
+    .index("by_account_and_date", ["accountId", "date"]),
 
   /**
    * Recurrence rule for a movement (US2.5).
@@ -70,6 +82,11 @@ export default defineSchema({
     amountCents: v.number(),
     category: transactionCategoryValidator,
     concept: v.string(),
+    /**
+     * Account of the source movement (US3.5); each generated movement uses it.
+     * Missing means «Sense compte».
+     */
+    accountId: v.optional(v.id("assets")),
     frequency: recurrenceFrequencyValidator,
     /** Payment day of the month (1–28). */
     dayOfMonth: v.number(),
@@ -96,6 +113,12 @@ export default defineSchema({
     name: v.string(),
     type: assetTypeValidator,
     amountCents: v.number(),
+    /**
+     * When a bank account or cash was closed (US3.5), in ms. Only an account
+     * with balance 0 can be closed; it can no longer be used in movements.
+     * Missing means open, including every asset saved before US3.5.
+     */
+    closedAt: v.optional(v.number()),
   }).index("by_user", ["userId"]),
 
   /**

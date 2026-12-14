@@ -1,6 +1,6 @@
 import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
-import type { Doc } from "../../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import type { TransactionCategory } from "../../../../convex/lib/transactionCategories";
 import { startOfDay } from "../../../lib/dates";
 import {
@@ -37,6 +37,8 @@ export type HistoryFilters = {
   from: string;
   to: string;
   category: TransactionCategory | "";
+  /** «Compte» filter (US3.5): the account, or "" for every movement. */
+  accountId: Id<"assets"> | "";
   kind: MovementKind;
 };
 
@@ -51,6 +53,7 @@ export const EMPTY_HISTORY_FILTERS: HistoryFilters = {
   from: "",
   to: "",
   category: "",
+  accountId: "",
   kind: "all",
 };
 
@@ -107,8 +110,40 @@ export function buildHistoryQueryArgs(filters: HistoryFilters): {
 /** True when at least one filter is set. */
 export function hasActiveFilters(filters: HistoryFilters): boolean {
   return (
-    filters.from !== "" || filters.to !== "" || filters.category !== "" || filters.kind !== "all"
+    filters.from !== "" ||
+    filters.to !== "" ||
+    filters.category !== "" ||
+    filters.accountId !== "" ||
+    filters.kind !== "all"
   );
+}
+
+/**
+ * Leaves the «Compte» filter empty when its account is not one of `accountIds`,
+ * e.g. a `?account=` link to an account that was deleted: the history then
+ * shows every movement, as the dropdown says («Tots els comptes»).
+ */
+export function withKnownAccount(
+  filters: HistoryFilters,
+  accountIds: readonly Id<"assets">[],
+): HistoryFilters {
+  return filters.accountId === "" || accountIds.includes(filters.accountId)
+    ? filters
+    : { ...filters, accountId: "" };
+}
+
+/**
+ * Keeps only the movements of one account (US3.5); "" keeps them all.
+ * `transactions.list` has no account argument, so this runs in the client,
+ * after the dates and the category, and combines with them.
+ */
+export function filterByAccount(
+  transactions: Transaction[],
+  accountId: Id<"assets"> | "",
+): Transaction[] {
+  return accountId === ""
+    ? transactions
+    : transactions.filter((transaction) => transaction.accountId === accountId);
 }
 
 /**
@@ -153,11 +188,11 @@ export function groupTransactionsByDay(transactions: Transaction[]): Transaction
 }
 
 /**
- * History of the signed-in user grouped by day (US2.3), filtered by dates and
- * category (backend) and by movement kind (US2.6, client), with the transfers
- * between accounts mixed in when «Tots» is selected (US3.6). Transfers are left
- * out of «Només recurrents» / «Només puntuals» and of a category filter, like
- * in `transferListArgs`.
+ * History of the signed-in user grouped by day (US2.3), filtered by dates,
+ * category (backend), movement kind (US2.6, client), account (US3.5, client),
+ * with transfers between accounts mixed in when «Tots» is selected (US3.6).
+ * Transfers are left out of «Només recurrents» / «Només puntuals» and of a
+ * category filter, like in `transferListArgs`.
  * `days` is undefined while it loads or when the range is wrong.
  */
 export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FILTERS): {
@@ -167,7 +202,9 @@ export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FI
   const { args, rangeError } = buildHistoryQueryArgs(filters);
   const transactions = useQuery(api.transactions.list, args ?? "skip");
   const includeTransfers = filters.kind === "all";
-  const transfersArgs = args && includeTransfers ? transferListArgs(args) : null;
+  const transferAccountId = filters.accountId === "" ? undefined : filters.accountId;
+  const transfersArgs =
+    args && includeTransfers ? transferListArgs(args, transferAccountId) : null;
   const transfers = useQuery(api.transfers.list, transfersArgs ?? "skip");
   const isLoading =
     transactions === undefined || (transfersArgs !== null && transfers === undefined);
@@ -175,7 +212,13 @@ export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FI
     days: isLoading
       ? undefined
       : groupEntriesByDay(
-          mergeHistoryEntries(filterByKind(transactions, filters.kind), transfers ?? []),
+          mergeHistoryEntries(
+            filterByAccount(
+              filterByKind(transactions, filters.kind),
+              filters.accountId,
+            ),
+            transfers ?? [],
+          ),
         ),
     rangeError,
   };

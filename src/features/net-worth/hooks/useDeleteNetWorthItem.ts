@@ -20,10 +20,10 @@ export type NetWorthRemovers = {
 };
 
 /**
- * Errors whose backend message is shown as is, because retrying will not
- * help: the item no longer exists, or it is a debt with payments (US3.4).
+ * Backend errors whose message is shown as it comes: the item no longer exists,
+ * an account with movements (US3.5, close only), or a debt with payments (US3.4).
  */
-const SHOWN_ERROR_CODES = ["NOT_FOUND", "DEBT_HAS_PAYMENTS"] as const;
+const SHOWN_ERROR_CODES = ["NOT_FOUND", "ACCOUNT_HAS_MOVEMENTS", "DEBT_HAS_PAYMENTS"] as const;
 
 function isShownDeleteError(
   error: unknown,
@@ -39,8 +39,8 @@ function isShownDeleteError(
 
 /**
  * Deletes the asset or debt. Returns null on success or the message to show:
- * the backend's for a missing item or a debt with payments (US3.4), and a
- * generic "try again" for anything else.
+ * the backend's for a missing item, an account with movements, or a debt with
+ * payments; a generic "try again" for anything else.
  */
 export async function attemptDeleteNetWorthItem(
   removers: NetWorthRemovers,

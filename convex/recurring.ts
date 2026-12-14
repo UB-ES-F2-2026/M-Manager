@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { LIQUID_ASSET_TYPES } from "./lib/assetTypes";
 import { requireAuthUserId } from "./lib/auth";
 import { assertValidDateRange } from "./lib/dateRange";
 import { requireOwnedDocument } from "./lib/ownership";
@@ -227,11 +228,43 @@ export const upcomingPayments = query({
 });
 
 /**
+ * Moves a generated movement's money in the rule's account (US3.5) and
+ * returns that account, or returns undefined and changes nothing when the
+ * account was deleted, is not a bank account or cash any more, is closed, or
+ * would end below 0. The movement is then saved «Sense compte»: this job runs
+ * for every user at once, so throwing would stop everyone's movements.
+ */
+async function chargeRuleAccount(
+  ctx: MutationCtx,
+  rule: Doc<"recurringTransactions">,
+): Promise<Id<"assets"> | undefined> {
+  if (rule.accountId === undefined) {
+    return undefined;
+  }
+  const account = await ctx.db.get(rule.accountId);
+  if (
+    account === null ||
+    account.userId !== rule.userId ||
+    !LIQUID_ASSET_TYPES.includes(account.type) ||
+    account.closedAt !== undefined
+  ) {
+    return undefined;
+  }
+  const deltaCents = rule.type === "income" ? rule.amountCents : -rule.amountCents;
+  if (account.amountCents + deltaCents < 0) {
+    return undefined;
+  }
+  await ctx.db.patch(account._id, { amountCents: account.amountCents + deltaCents });
+  return account._id;
+}
+
+/**
  * Daily job (US2.5 AC3): for each active rule that matches today's UTC civil day,
  * inserts a transaction linked to the rule (`recurringId`, US2.6) and records
  * lastMaterializedAt so it is not duplicated if the cron runs again the same day.
  * Paused and finished rules are skipped (US2.6). Resuming does not backfill the
  * days that passed while paused, because the job only looks at today.
+ * The movement uses the rule's account when it can (US3.5), see `chargeRuleAccount`.
  */
 export const materializeDue = internalMutation({
   args: {
@@ -270,6 +303,7 @@ export const materializeDue = internalMutation({
         category: rule.category,
         concept: rule.concept,
         date: todayMidnight,
+        accountId: await chargeRuleAccount(ctx, rule),
         recurringId: rule._id,
       });
       await ctx.db.patch(rule._id, { lastMaterializedAt: todayMidnight });

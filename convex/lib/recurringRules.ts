@@ -10,6 +10,7 @@ type TransactionSnapshot = {
   amountCents: number;
   category: Doc<"transactions">["category"];
   concept: string;
+  accountId?: Id<"assets">;
 };
 
 /** Loads the recurrence rule linked to a source transaction, if any. */
@@ -28,8 +29,8 @@ export async function findRuleBySourceTransaction(
 /**
  * Creates or updates the rule for `sourceTransactionId` from the transaction form.
  * - New rule: copies the payment data of the transaction (type, amount, category,
- *   concept) and sets `lastMaterializedAt` so the cron does not recreate the same
- *   day as the form save (US2.5 AC3).
+ *   concept, account) and sets `lastMaterializedAt` so the cron does not recreate
+ *   the same day as the form save (US2.5 AC3 / US3.5).
  * - Existing rule: only updates frequency, day and month. The payment data is
  *   edited from «Editar el recurrent» and only affects future movements (US2.6),
  *   so saving the source transaction must not overwrite it.
@@ -70,6 +71,7 @@ export async function upsertRuleForTransaction(
       amountCents: args.snapshot.amountCents,
       category: args.snapshot.category,
       concept: args.snapshot.concept,
+      accountId: args.snapshot.accountId,
       ...recurrenceFields,
       lastMaterializedAt: args.sourceDateMs,
     });
@@ -94,8 +96,6 @@ export async function deleteRuleForSourceTransaction(
   const existing = await findRuleBySourceTransaction(ctx, sourceTransactionId);
   if (existing !== null) {
     await ctx.db.delete(existing._id);
-    await ctx.db.patch(existing.sourceTransactionId, { recurringId: undefined
-    });
+    await ctx.db.patch(existing.sourceTransactionId, { recurringId: undefined });
   }
 }
-
