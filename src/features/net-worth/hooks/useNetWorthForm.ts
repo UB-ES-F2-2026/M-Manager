@@ -4,7 +4,11 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc } from "../../../../convex/_generated/dataModel";
-import { ASSET_TYPES, type AssetType } from "../../../../convex/lib/assetTypes";
+import {
+  ASSET_TYPES,
+  LIQUID_ASSET_TYPES,
+  type AssetType,
+} from "../../../../convex/lib/assetTypes";
 import { parseMoney, toAmountInputValue } from "../../../lib/money";
 
 /** Same limit as MAX_LABEL_LENGTH in convex/netWorth.ts. */
@@ -159,8 +163,9 @@ function parseAmount(
 /**
  * Checks the fields of the chosen kind with the same rules as the backend and
  * builds the request. `request` is null while there is any error.
- * `allowZeroAmount` is only for editing a debt: 0 pays it off (US3.4).
- * New items and assets still need an amount greater than zero.
+ * `allowZeroAmount` is only for editing a debt (0 pays it off, US3.4) or an
+ * account (0 lets it be closed, US3.5): see `allowsZeroAmount`.
+ * New items and other assets still need an amount greater than zero.
  */
 export function parseNetWorthFields(
   fields: NetWorthFields,
@@ -204,6 +209,24 @@ export function parseNetWorthFields(
     return { request: null, errors };
   }
   return { request: { kind: "debt", args: { concept: label, amountCents, dueDate } }, errors };
+}
+
+/**
+ * Whether the amount may be 0, with the same rules as the backend. Only when
+ * editing: a debt at 0 is paid off (US3.4), and an account (bank account or
+ * cash) at 0 can then be closed (US3.5). Like `updateAsset`, it depends on the
+ * type being saved, not the stored one.
+ */
+export function allowsZeroAmount(item: NetWorthItem | undefined, fields: NetWorthFields): boolean {
+  if (item === undefined) {
+    return false;
+  }
+  if (item.kind === "debt") {
+    return true;
+  }
+  return fields.kind === "asset" && isAssetType(fields.assetType)
+    ? LIQUID_ASSET_TYPES.includes(fields.assetType)
+    : false;
 }
 
 function isCodedError(data: unknown): data is { code: string; message: string } {
@@ -268,7 +291,7 @@ export function useNetWorthForm(item?: NetWorthItem) {
     event.preventDefault();
 
     const { request, errors: fieldErrors } = parseNetWorthFields(fields, {
-      allowZeroAmount: item?.kind === "debt",
+      allowZeroAmount: allowsZeroAmount(item, fields),
     });
     setErrors({ fieldErrors });
     if (!request) {
