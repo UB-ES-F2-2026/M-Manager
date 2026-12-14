@@ -4,6 +4,7 @@ import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { ASSET_TYPES } from "../../../../convex/lib/assetTypes";
 import { ASSET_TYPE_LABELS } from "../assetTypeLabels";
 import {
+  allowsZeroAmount,
   EMPTY_NET_WORTH_FIELDS,
   getNetWorthErrors,
   INVALID_AMOUNT_FORMAT_MESSAGE,
@@ -20,6 +21,7 @@ import {
   toDueDateInputValue,
   ZERO_AMOUNT_MESSAGE,
   type NetWorthFields,
+  type NetWorthItem,
 } from "./useNetWorthForm";
 
 const VALID_ASSET: NetWorthFields = {
@@ -147,6 +149,74 @@ describe("parseNetWorthFields · amount", () => {
       expect(request).toBeNull();
       expect(errors.amount).toBeDefined();
     }
+  });
+});
+
+describe("allowsZeroAmount", () => {
+  function assetItem(type: Doc<"assets">["type"]): NetWorthItem {
+    return {
+      kind: "asset",
+      asset: {
+        _id: "asset-1" as Id<"assets">,
+        _creationTime: 0,
+        userId: "user-1" as Id<"users">,
+        name: "Compte corrent",
+        type,
+        amountCents: 1500,
+      },
+    };
+  }
+
+  const DEBT_ITEM: NetWorthItem = {
+    kind: "debt",
+    debt: {
+      _id: "debt-1" as Id<"debts">,
+      _creationTime: 0,
+      userId: "user-1" as Id<"users">,
+      concept: "Préstec del cotxe",
+      amountCents: 450000,
+      dueDate: new Date(2027, 5, 30).getTime(),
+    },
+  };
+
+  it("allows 0 when editing a bank account or cash, so it can then be closed (US3.5)", () => {
+    expect(allowsZeroAmount(assetItem("bankAccount"), VALID_ASSET)).toBe(true);
+    expect(
+      allowsZeroAmount(assetItem("cash"), { ...VALID_ASSET, assetType: "cash" }),
+    ).toBe(true);
+  });
+
+  it("still allows 0 when editing a debt (US3.4)", () => {
+    expect(allowsZeroAmount(DEBT_ITEM, VALID_DEBT)).toBe(true);
+  });
+
+  it("does not allow 0 when creating anything", () => {
+    expect(allowsZeroAmount(undefined, VALID_ASSET)).toBe(false);
+    expect(allowsZeroAmount(undefined, VALID_DEBT)).toBe(false);
+  });
+
+  it("does not allow 0 when editing any other asset", () => {
+    for (const type of ["investment", "realEstate", "vehicle", "other"] as const) {
+      expect(allowsZeroAmount(assetItem(type), { ...VALID_ASSET, assetType: type })).toBe(false);
+    }
+  });
+
+  it("follows the type being saved, like the backend", () => {
+    // An account turned into an investment needs more than 0, and the other way round.
+    expect(
+      allowsZeroAmount(assetItem("bankAccount"), { ...VALID_ASSET, assetType: "investment" }),
+    ).toBe(false);
+    expect(allowsZeroAmount(assetItem("investment"), VALID_ASSET)).toBe(true);
+  });
+
+  it("lets an account be saved with a balance of 0", () => {
+    const fields = { ...VALID_ASSET, amount: "0" };
+    const { request, errors } = parseNetWorthFields(fields, {
+      allowZeroAmount: allowsZeroAmount(assetItem("bankAccount"), fields),
+    });
+
+    expect(errors).toEqual({});
+    expect(request).toMatchObject({ kind: "asset", args: { amountCents: 0 } });
   });
 });
 
