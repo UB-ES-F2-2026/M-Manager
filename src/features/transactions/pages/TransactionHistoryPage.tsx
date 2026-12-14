@@ -43,7 +43,7 @@ export default function TransactionHistoryPage() {
               <>
                 <p className="font-medium text-slate-900">Cap moviment amb aquests filtres</p>
                 <p className="text-sm text-slate-500">
-                  Prova amb unes altres dates o una altra categoria.
+                  Prova amb uns altres filtres.
                 </p>
               </>
             ) : (

@@ -172,7 +172,7 @@ function isTransactionCategory(value: string): value is TransactionCategory {
   return (TRANSACTION_CATEGORIES as readonly string[]).includes(value);
 }
 
-function isCodedError(data: unknown): data is { code: string; message: string } {
+export function isCodedError(data: unknown): data is { code: string; message: string } {
   return (
     typeof data === "object" &&
     data !== null &&
@@ -184,7 +184,7 @@ function isCodedError(data: unknown): data is { code: string; message: string } 
 }
 
 /** Message of a backend validator's ConvexError, or null when the value is valid. */
-function backendMessage(check: () => void): string | null {
+export function backendMessage(check: () => void): string | null {
   try {
     check();
     return null;
