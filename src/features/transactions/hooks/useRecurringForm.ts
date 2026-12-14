@@ -54,6 +54,8 @@ export type UpdateRecurringArgs = {
   amountCents: number;
   category: TransactionCategory;
   concept: string;
+  /** Account its movements use (US3.5). Missing means «Sense compte». */
+  accountId?: Id<"assets">;
   recurrence: RecurrenceInput;
 };
 
@@ -92,10 +94,12 @@ function isTransactionCategory(value: string): value is TransactionCategory {
  * Checks every field with the same rules as the backend and builds the
  * arguments of `api.recurring.update`; `args` is null while there is any error.
  * The month of yearly rules is not editable (US2.6), so it keeps the saved one.
+ * The form has no «Compte» field yet (#282), so the rule keeps its account:
+ * `recurring.update` without `accountId` would leave it «Sense compte».
  */
 export function parseRecurringFields(
   fields: RecurringFields,
-  rule: Pick<RecurringRule, "_id" | "monthOfYear">,
+  rule: Pick<RecurringRule, "_id" | "monthOfYear" | "accountId">,
 ): { args: UpdateRecurringArgs | null; errors: RecurringFieldErrors } {
   const errors: RecurringFieldErrors = {};
 
@@ -146,6 +150,7 @@ export function parseRecurringFields(
       amountCents,
       category,
       concept,
+      ...(rule.accountId === undefined ? {} : { accountId: rule.accountId }),
       recurrence: { frequency: fields.frequency, dayOfMonth, monthOfYear: rule.monthOfYear },
     },
     errors,

@@ -1,6 +1,7 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { requireOwnedAccount } from "./lib/accountBalance";
 import { LIQUID_ASSET_TYPES } from "./lib/assetTypes";
 import { requireAuthUserId } from "./lib/auth";
 import { assertValidDateRange } from "./lib/dateRange";
@@ -43,8 +44,31 @@ async function requireRuleForAction(
 }
 
 /**
+ * Checks the account chosen for a recurring payment (US3.5): it must be one
+ * of the user's accounts (`NOT_FOUND`), a bank account or cash
+ * (`INVALID_ACCOUNT`) and open (`ACCOUNT_CLOSED`, like moving money in a
+ * closed account in convex/lib/accountBalance.ts).
+ */
+async function requireOpenAccount(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  accountId: Id<"assets">,
+): Promise<void> {
+  const account = await requireOwnedAccount(ctx, userId, accountId);
+  if (account.closedAt !== undefined) {
+    throw new ConvexError({
+      code: "ACCOUNT_CLOSED",
+      message: `El compte ${account.name} està tancat.`,
+      accountName: account.name,
+    });
+  }
+}
+
+/**
  * What the screens get from a rule (US2.6): its payment data and its state,
  * already resolved (never undefined). Shared by `get` and `list`.
+ * `accountId` is the account its movements use (US3.5); missing means
+ * «Sense compte».
  */
 function toRecurringView(rule: Doc<"recurringTransactions">) {
   return {
@@ -54,6 +78,8 @@ function toRecurringView(rule: Doc<"recurringTransactions">) {
     amountCents: rule.amountCents,
     category: rule.category,
     concept: rule.concept,
+    // Optional in the type too, like in the rule: «Sense compte» has no key.
+    ...(rule.accountId === undefined ? {} : { accountId: rule.accountId }),
     frequency: rule.frequency,
     dayOfMonth: rule.dayOfMonth,
     monthOfYear: rule.monthOfYear,
@@ -138,9 +164,12 @@ export const list = query({
 });
 
 /**
- * Edits a recurring payment: amount, category, concept, frequency and day (US2.6).
- * Only the rule changes, so only movements generated from now on use the new data;
- * the source movement and the ones already generated stay as they are.
+ * Edits a recurring payment: amount, category, concept, account, frequency and
+ * day (US2.6). Only the rule changes, so only movements generated from now on
+ * use the new data; the source movement and the ones already generated stay as
+ * they are, and no balance changes now.
+ * The account (US3.5) must be one of the user's open bank accounts or cash;
+ * without `accountId` the payment becomes «Sense compte».
  * Not allowed once the rule is finished.
  */
 export const update = mutation({
@@ -149,17 +178,27 @@ export const update = mutation({
     amountCents: v.number(),
     category: transactionCategoryValidator,
     concept: v.string(),
+    /** Account its movements will use (US3.5). Missing means «Sense compte». */
+    accountId: v.optional(v.id("assets")),
     recurrence: recurrenceInputValidator,
   },
-  handler: async (ctx, { recurringId, amountCents, category, concept, recurrence }) => {
-    await requireRuleForAction(ctx, recurringId, "edit");
+  handler: async (
+    ctx,
+    { recurringId, amountCents, category, concept, accountId, recurrence },
+  ) => {
+    const rule = await requireRuleForAction(ctx, recurringId, "edit");
     assertValidAmountCents(amountCents);
     const validRecurrence = assertValidRecurrenceInput(recurrence);
+    if (accountId !== undefined) {
+      await requireOpenAccount(ctx, rule.userId, accountId);
+    }
 
     await ctx.db.patch(recurringId, {
       amountCents,
       category,
       concept: assertValidConcept(concept),
+      // `undefined` removes the field: that is how the payment becomes «Sense compte».
+      accountId,
       frequency: validRecurrence.frequency,
       dayOfMonth: validRecurrence.dayOfMonth,
       monthOfYear: validRecurrence.monthOfYear,

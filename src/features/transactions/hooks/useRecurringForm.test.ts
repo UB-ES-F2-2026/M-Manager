@@ -67,6 +67,14 @@ describe("parseRecurringFields", () => {
     });
   });
 
+  it("keeps the rule's account, because the form has no «Compte» field yet (US3.5)", () => {
+    const accountId = "account-1" as Id<"assets">;
+
+    const { args } = parseRecurringFields(VALID_FIELDS, { ...RULE, accountId });
+
+    expect(args?.accountId).toBe(accountId);
+  });
+
   it("keeps the saved month when the payment becomes yearly", () => {
     const { args } = parseRecurringFields({ ...VALID_FIELDS, frequency: "yearly" }, RULE);
     expect(args?.recurrence).toEqual({ frequency: "yearly", dayOfMonth: 1, monthOfYear: 11 });
