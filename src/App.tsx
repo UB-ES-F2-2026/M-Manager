@@ -21,6 +21,8 @@ import EditTransactionPage from "./features/transactions/pages/EditTransactionPa
 import NewTransactionPage from "./features/transactions/pages/NewTransactionPage";
 import RecurringListPage from "./features/transactions/pages/RecurringListPage";
 import TransactionHistoryPage from "./features/transactions/pages/TransactionHistoryPage";
+import EditTransferPage from "./features/transfers/pages/EditTransferPage";
+import NewTransferPage from "./features/transfers/pages/NewTransferPage";
 
 export default function App() {
   return (
@@ -190,6 +192,22 @@ export default function App() {
         element={
           <RequireSession>
             <NewGroupExpensePage />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/transfers/new"
+        element={
+          <RequireSession>
+            <NewTransferPage />
+          </RequireSession>
+        }
+      />
+      <Route
+        path="/transfers/:transferId/edit"
+        element={
+          <RequireSession>
+            <EditTransferPage />
           </RequireSession>
         }
       />

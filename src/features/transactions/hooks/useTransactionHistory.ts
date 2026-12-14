@@ -2,6 +2,13 @@ import { useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc } from "../../../../convex/_generated/dataModel";
 import type { TransactionCategory } from "../../../../convex/lib/transactionCategories";
+import { startOfDay } from "../../../lib/dates";
+import {
+  groupEntriesByDay,
+  mergeHistoryEntries,
+  transferListArgs,
+  type HistoryDay,
+} from "../historyEntries";
 
 export type Transaction = Doc<"transactions">;
 
@@ -49,12 +56,6 @@ export const EMPTY_HISTORY_FILTERS: HistoryFilters = {
 
 /** Same text the backend uses for INVALID_DATE_RANGE. */
 export const INVALID_RANGE_MESSAGE = "La data d'inici no pot ser posterior a la data de fi.";
-
-function startOfDay(timestampMs: number): number {
-  const date = new Date(timestampMs);
-  date.setHours(0, 0, 0, 0);
-  return date.getTime();
-}
 
 /** "YYYY-MM-DD" → local midnight of that day in ms, or null if it is not a real day. */
 export function parseDayInput(value: string): number | null {
@@ -153,20 +154,29 @@ export function groupTransactionsByDay(transactions: Transaction[]): Transaction
 
 /**
  * History of the signed-in user grouped by day (US2.3), filtered by dates and
- * category (backend) and by movement kind (US2.6, client).
+ * category (backend) and by movement kind (US2.6, client), with the transfers
+ * between accounts mixed in when «Tots» is selected (US3.6). Transfers are left
+ * out of «Només recurrents» / «Només puntuals» and of a category filter, like
+ * in `transferListArgs`.
  * `days` is undefined while it loads or when the range is wrong.
  */
 export function useTransactionHistory(filters: HistoryFilters = EMPTY_HISTORY_FILTERS): {
-  days: TransactionDay[] | undefined;
+  days: HistoryDay[] | undefined;
   rangeError?: string;
 } {
   const { args, rangeError } = buildHistoryQueryArgs(filters);
   const transactions = useQuery(api.transactions.list, args ?? "skip");
+  const includeTransfers = filters.kind === "all";
+  const transfersArgs = args && includeTransfers ? transferListArgs(args) : null;
+  const transfers = useQuery(api.transfers.list, transfersArgs ?? "skip");
+  const isLoading =
+    transactions === undefined || (transfersArgs !== null && transfers === undefined);
   return {
-    days:
-      transactions === undefined
-        ? undefined
-        : groupTransactionsByDay(filterByKind(transactions, filters.kind)),
+    days: isLoading
+      ? undefined
+      : groupEntriesByDay(
+          mergeHistoryEntries(filterByKind(transactions, filters.kind), transfers ?? []),
+        ),
     rangeError,
   };
 }
