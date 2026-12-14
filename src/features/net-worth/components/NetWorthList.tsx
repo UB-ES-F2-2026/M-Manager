@@ -4,10 +4,12 @@ import { initialsFromLabel } from "../../../lib/initialsFromLabel";
 import { formatMoney } from "../../../lib/money";
 import { ASSET_TYPE_LABELS } from "../assetTypeLabels";
 import { netWorthEditPath } from "../netWorthEditPath";
+import DebtProgressBar from "./DebtProgressBar";
 
 type NetWorthListProps = {
   assets: Doc<"assets">[];
-  debts: Doc<"debts">[];
+  /** Pending debts, each with what has been paid so far (US3.4). */
+  debts: (Doc<"debts"> & { paidCents: number })[];
 };
 
 const DUE_DATE = new Intl.DateTimeFormat("ca-ES", {
@@ -22,8 +24,10 @@ const ROW_CLASSES =
   "flex items-center gap-3 px-4 py-3 hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none";
 
 /**
- * Home list of the signed-in user's assets and debts (US3.2).
- * Closed accounts are left out (US3.5).
+ * Home list of the signed-in user's assets and debts (US3.2). Closed accounts are
+ * left out (US3.5). Each pending debt shows what is still owed and a bar of how
+ * much has been paid (US3.4). Paid-off debts are listed separately on the home
+ * screen via `PaidOffDebtList`.
  */
 export default function NetWorthList({ assets: allAssets, debts }: NetWorthListProps) {
   const assets = allAssets.filter((asset) => asset.closedAt === undefined);
@@ -70,13 +74,25 @@ export default function NetWorthList({ assets: allAssets, debts }: NetWorthListP
                 >
                   {initialsFromLabel(debt.concept)}
                 </span>
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-slate-900">{debt.concept}</p>
-                  <p className="text-xs text-slate-500">
-                    Venciment · {DUE_DATE.format(debt.dueDate)}
-                  </p>
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <div>
+                    <p className="font-medium text-slate-900">{debt.concept}</p>
+                    <p className="text-xs text-slate-500">
+                      Venciment · {DUE_DATE.format(debt.dueDate)}
+                    </p>
+                  </div>
+                  <DebtProgressBar
+                    concept={debt.concept}
+                    amountCents={debt.amountCents}
+                    paidCents={debt.paidCents}
+                  />
                 </div>
-                <p className="font-semibold text-red-600">{formatMoney(debt.amountCents)}</p>
+                <p className="self-start text-right text-xs text-slate-500">
+                  Pendent:{" "}
+                  <span className="block text-base font-semibold text-danger">
+                    {formatMoney(debt.amountCents)}
+                  </span>
+                </p>
               </Link>
             </li>
           ))}

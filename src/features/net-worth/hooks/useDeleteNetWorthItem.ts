@@ -20,22 +20,28 @@ export type NetWorthRemovers = {
 };
 
 /**
- * Backend errors whose message is shown as it comes: the item no longer
- * exists, or it is an account with movements, which can only be closed (US3.5).
+ * Backend errors whose message is shown as it comes: the item no longer exists,
+ * an account with movements (US3.5, close only), or a debt with payments (US3.4).
  */
-const SHOWN_ERROR_CODES = ["NOT_FOUND", "ACCOUNT_HAS_MOVEMENTS"];
+const SHOWN_ERROR_CODES = ["NOT_FOUND", "ACCOUNT_HAS_MOVEMENTS", "DEBT_HAS_PAYMENTS"] as const;
 
-function isShownError(error: unknown): error is ConvexError<{ code: string; message: string }> {
+function isShownDeleteError(
+  error: unknown,
+): error is ConvexError<{ code: string; message: string }> {
   return (
     error instanceof ConvexError &&
     typeof error.data === "object" &&
     error.data !== null &&
-    SHOWN_ERROR_CODES.includes(error.data.code) &&
+    (SHOWN_ERROR_CODES as readonly string[]).includes(error.data.code) &&
     typeof error.data.message === "string"
   );
 }
 
-/** Deletes the asset or debt. Returns null on success or the message to show. */
+/**
+ * Deletes the asset or debt. Returns null on success or the message to show:
+ * the backend's for a missing item, an account with movements, or a debt with
+ * payments; a generic "try again" for anything else.
+ */
 export async function attemptDeleteNetWorthItem(
   removers: NetWorthRemovers,
   target: NetWorthDeleteTarget,
@@ -48,7 +54,7 @@ export async function attemptDeleteNetWorthItem(
     }
     return null;
   } catch (error) {
-    if (isShownError(error)) {
+    if (isShownDeleteError(error)) {
       return error.data.message;
     }
     return DELETE_ERROR_MESSAGES[target.kind];

@@ -91,8 +91,8 @@ describe("US3.5 · recurring rules remember the account", () => {
     expect((await onlyRule(t)).accountId).toBe(accountId);
   });
 
-  it("follows the original movement when its account changes", async () => {
-    const { t, ana, transactionId } = await anaWithRent();
+  it("keeps the rule's account when the original movement's account changes (US2.6)", async () => {
+    const { t, ana, accountId, transactionId } = await anaWithRent();
     const otherId = await addAccount(t, ana.userId, 100000);
 
     await ana.client.mutation(api.transactions.update, {
@@ -100,10 +100,11 @@ describe("US3.5 · recurring rules remember the account", () => {
       ...RENT,
       accountId: otherId,
     });
-    expect((await onlyRule(t)).accountId).toBe(otherId);
 
-    await ana.client.mutation(api.transactions.update, { transactionId, ...RENT });
-    expect((await onlyRule(t)).accountId).toBeUndefined();
+    // Editing the source movement only updates frequency/day of an existing
+    // rule (US2.6); the payment data, including the account, is edited from
+    // «Editar el recurrent» (#281 / #282).
+    expect((await onlyRule(t)).accountId).toBe(accountId);
   });
 });
 

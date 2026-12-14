@@ -11,8 +11,10 @@
 import type * as auth from "../auth.js";
 import type * as budgets from "../budgets.js";
 import type * as crons from "../crons.js";
+import type * as debtPayments from "../debtPayments.js";
 import type * as groups from "../groups.js";
 import type * as http from "../http.js";
+import type * as lib_accountBalance from "../lib/accountBalance.js";
 import type * as lib_assetTypes from "../lib/assetTypes.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_balances from "../lib/balances.js";
@@ -31,6 +33,7 @@ import type * as lib_validation from "../lib/validation.js";
 import type * as netWorth from "../netWorth.js";
 import type * as recurring from "../recurring.js";
 import type * as transactions from "../transactions.js";
+import type * as transfers from "../transfers.js";
 import type * as users from "../users.js";
 
 import type {
@@ -43,8 +46,10 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   budgets: typeof budgets;
   crons: typeof crons;
+  debtPayments: typeof debtPayments;
   groups: typeof groups;
   http: typeof http;
+  "lib/accountBalance": typeof lib_accountBalance;
   "lib/assetTypes": typeof lib_assetTypes;
   "lib/auth": typeof lib_auth;
   "lib/balances": typeof lib_balances;
@@ -63,6 +68,7 @@ declare const fullApi: ApiFromModules<{
   netWorth: typeof netWorth;
   recurring: typeof recurring;
   transactions: typeof transactions;
+  transfers: typeof transfers;
   users: typeof users;
 }>;
 

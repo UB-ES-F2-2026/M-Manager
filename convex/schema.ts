@@ -5,6 +5,7 @@ import { assetTypeValidator } from "./lib/assetTypes";
 import { budgetCategoryValidator } from "./lib/budgetCategories";
 import { groupRoleValidator } from "./lib/groupRoles";
 import { recurrenceFrequencyValidator } from "./lib/recurrenceFrequencies";
+import { recurringStatusValidator } from "./lib/recurringStatus";
 import { splitModeValidator } from "./lib/splitModes";
 import { transactionCategoryValidator } from "./lib/transactionCategories";
 
@@ -14,7 +15,8 @@ import { transactionCategoryValidator } from "./lib/transactionCategories";
  * + assets and debts (US3.2) + recurring movement rules (US2.5) + budgets (US3.1)
  * + groups and their members (US4.1) + shared group expenses (US4.2)
  * + settlements between members (US4.3) + closed groups (US4.4)
- * + the account each movement uses (US3.5).
+ * + the account each movement uses (US3.5)
+ * + transfers between the user's own accounts (US3.6).
  */
 export default defineSchema({
   ...authTables,
@@ -54,12 +56,22 @@ export default defineSchema({
      * saved before US3.5, have none and change no balance.
      */
     accountId: v.optional(v.id("assets")),
-  }).index("by_user_and_date", ["userId", "date"]).index("by_account_and_date", ["accountId", "date"]),
+    /**
+     * Recurring payment this movement belongs to (US2.6): the rule that generated it,
+     * or the rule created from it (the source movement). Optional: one-off movements
+     * and those generated before US2.6 have none.
+     */
+    recurringId: v.optional(v.id("recurringTransactions")),
+  })
+    .index("by_user_and_date", ["userId", "date"])
+    .index("by_account_and_date", ["accountId", "date"]),
 
   /**
    * Recurrence rule for a movement (US2.5).
-   * Configured from the transaction form; the daily cron materializes a normal
-   * row in `transactions` (without making that new row recurrent).
+   * Created from the transaction form; the daily cron materializes a row in
+   * `transactions` linked to the rule through `recurringId` (US2.6).
+   * Its payment data is edited from «Editar el recurrent» and only affects
+   * future movements (US2.6).
    * `dayOfMonth` is 1–28; `monthOfYear` (1–12) is the anchor month for yearly rules.
    */
   recurringTransactions: defineTable({
@@ -82,6 +94,11 @@ export default defineSchema({
     monthOfYear: v.number(),
     /** Last cron materialization timestamp in ms (dedup for AC3). */
     lastMaterializedAt: v.optional(v.number()),
+    /**
+     * Active, paused or finished (US2.6). Only active rules generate movements.
+     * Optional: rules saved before US2.6 have none and count as active.
+     */
+    status: v.optional(recurringStatusValidator),
   })
     .index("by_user", ["userId"])
     .index("by_source_transaction", ["sourceTransactionId"])
@@ -105,17 +122,66 @@ export default defineSchema({
   }).index("by_user", ["userId"]),
 
   /**
+   * Money moved between two of the user's own accounts (US3.6).
+   * Both accounts are assets of type `bankAccount` or `cash`, and different.
+   * The origin loses `amountCents` (positive integer) and the destination gains
+   * it, in the same mutation. It is neither income nor expense: it does not
+   * count in «Estalvi del mes» nor in budgets, and net worth does not change.
+   * `date` is chosen by the user, in ms. `concept` is trimmed, 1–80 characters
+   * («Transferència» when the user leaves it empty).
+   * `by_user_and_date` lists the user's transfers in the history; the two
+   * account indexes serve the «Compte» filter, where a transfer appears in
+   * both accounts, and tell whether an account has any transfer.
+   */
+  transfers: defineTable({
+    userId: v.id("users"),
+    fromAccountId: v.id("assets"),
+    toAccountId: v.id("assets"),
+    amountCents: v.number(),
+    date: v.number(),
+    concept: v.string(),
+  })
+    .index("by_user_and_date", ["userId", "date"])
+    .index("by_from_account_and_date", ["fromAccountId", "date"])
+    .index("by_to_account_and_date", ["toAccountId", "date"]),
+
+  /**
    * User-owned debts that reduce net worth (US3.2).
-   * Pending amount is positive cents; `dueDate` is a Unix timestamp in milliseconds.
+   * `amountCents` is what is still pending, in positive cents: each payment
+   * (`debtPayments`, US3.4) lowers it, and when it reaches 0 the debt is paid off.
+   * `dueDate` is a Unix timestamp in milliseconds.
    */
   debts: defineTable({
     userId: v.id("users"),
     concept: v.string(),
     amountCents: v.number(),
     dueDate: v.number(),
+    /**
+     * When the debt was paid off, in ms («Liquidat el {data}», US3.4). Paid-off
+     * debts leave «Actius i deutes» and net worth. Optional: pending debts,
+     * including every debt saved before US3.4, have none.
+     */
+    paidOffAt: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
     .index("by_user_and_dueDate", ["userId", "dueDate"]),
+
+  /**
+   * A payment of a debt from one of the user's accounts or cash (US3.4).
+   * It lowers the debt's pending amount and the account's balance at the same time.
+   * It is not a movement: it does not count in «Estalvi del mes» nor in budgets.
+   * `by_debt_and_date` lists a debt's payments by date (the debt's history) and
+   * tells whether a debt has any payment.
+   */
+  debtPayments: defineTable({
+    userId: v.id("users"),
+    debtId: v.id("debts"),
+    /** Asset the money comes from: a bank account or cash (`bankAccount` / `cash`). */
+    accountId: v.id("assets"),
+    amountCents: v.number(),
+    /** Payment date chosen by the user (today by default), in ms; not `_creationTime`. */
+    date: v.number(),
+  }).index("by_debt_and_date", ["debtId", "date"]),
 
   /**
    * Monthly spending limit for one expense category, owned by a single user (US3.1).
@@ -195,7 +261,10 @@ export default defineSchema({
    * `fromUserId` pays `amountCents` (positive integer) to `toUserId`; both are
    * members and different. Any member can record it: `recordedBy` is who did.
    * Not shown in the expense history. The date is `_creationTime`.
-   * `by_group` reads a group's settlements to compute its balances.
+   * Balances count a settlement from the moment it is recorded; the account
+   * fields and `confirmation` (US4.5) only move account balances.
+   * `by_group` reads a group's settlements to compute its balances and the
+   * creditor's «Pagaments per confirmar».
    */
   groupSettlements: defineTable({
     groupId: v.id("groups"),
@@ -203,5 +272,25 @@ export default defineSchema({
     toUserId: v.id("users"),
     amountCents: v.number(),
     recordedBy: v.id("users"),
+    /**
+     * Debtor's account the money left (US4.5): an asset of type `bankAccount`
+     * or `cash`, lowered by `amountCents` when the settlement is recorded.
+     * Missing means «Sense compte», including every settlement recorded by
+     * another member and every one saved before US4.5.
+     */
+    fromAccountId: v.optional(v.id("assets")),
+    /**
+     * Whether the creditor has confirmed the money arrived (US4.5): "pending"
+     * shows in their «Pagaments per confirmar»; "confirmed" no longer does.
+     * Missing means the settlement is from before US4.5 and has nothing to
+     * confirm.
+     */
+    confirmation: v.optional(v.union(v.literal("pending"), v.literal("confirmed"))),
+    /**
+     * Creditor's account the money arrived at, chosen when confirming (US4.5),
+     * raised by `amountCents` at that moment. Missing while pending and when
+     * the creditor confirms with «Sense compte».
+     */
+    toAccountId: v.optional(v.id("assets")),
   }).index("by_group", ["groupId"]),
 });

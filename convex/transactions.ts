@@ -8,7 +8,6 @@ import { requireOwnedDocument } from "./lib/ownership";
 import { recurrenceInputValidator } from "./lib/recurrenceFrequencies";
 import {
   deleteRuleForSourceTransaction,
-  syncRuleSnapshotForTransaction,
   upsertRuleForTransaction,
 } from "./lib/recurringRules";
 import { transactionCategoryValidator } from "./lib/transactionCategories";
@@ -279,6 +278,8 @@ export const create = mutation({
  * applied, adding up the net change of each account, so changing the amount,
  * the type or the account works the same way. If any account would end below
  * 0, nothing is saved. Without `accountId` the movement becomes «Sense compte».
+ * Only this transaction changes: a linked rule keeps its payment data, and the
+ * recurrence switch can only change its frequency and day (US2.6).
  */
 export const update = mutation({
   args: {
@@ -310,8 +311,6 @@ export const update = mutation({
         recurrence,
         sourceDateMs: fields.date,
       });
-    } else {
-      await syncRuleSnapshotForTransaction(ctx, transactionId, fields);
     }
   },
 });

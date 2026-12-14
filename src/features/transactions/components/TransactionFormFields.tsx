@@ -13,6 +13,11 @@ type TransactionFormFieldsProps = {
   accounts: readonly AccountOption[];
   disabled: boolean;
   setField: <K extends keyof TransactionFields>(name: K, value: TransactionFields[K]) => void;
+  /**
+   * False for a movement the app generated from a recurring payment (US2.6):
+   * it is edited as a one-off and its payment is changed from «Editar el recurrent».
+   */
+  showRecurrence?: boolean;
 };
 
 /**
@@ -25,6 +30,7 @@ export default function TransactionFormFields({
   accounts,
   disabled,
   setField,
+  showRecurrence = true,
 }: TransactionFormFieldsProps) {
   return (
     <>
@@ -77,12 +83,14 @@ export default function TransactionFormFields({
         error={fieldErrors.concept}
         disabled={disabled}
       />
-      <RecurrenceFields
-        fields={fields}
-        fieldErrors={fieldErrors}
-        disabled={disabled}
-        setField={setField}
-      />
+      {showRecurrence && (
+        <RecurrenceFields
+          fields={fields}
+          fieldErrors={fieldErrors}
+          disabled={disabled}
+          setField={setField}
+        />
+      )}
     </>
   );
 }

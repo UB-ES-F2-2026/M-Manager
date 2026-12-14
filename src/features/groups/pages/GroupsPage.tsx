@@ -5,9 +5,14 @@ import BottomNav from "../../../components/layout/BottomNav";
 import { PlusIcon } from "../../../components/ui/icons";
 import GroupList from "../components/GroupList";
 
-/** US4.1: /groups, the groups of the signed-in user plus the ways to create or join one. */
+/**
+ * US4.1: /groups, the groups of the signed-in user plus the ways to create or join one.
+ * US4.4: closed groups go below, under «Grups tancats».
+ */
 export default function GroupsPage() {
   const groups = useQuery(api.groups.listMine);
+  const openGroups = groups?.filter((group) => group.closedAt === null) ?? [];
+  const closedGroups = groups?.filter((group) => group.closedAt !== null) ?? [];
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -32,7 +37,18 @@ export default function GroupsPage() {
             Carregant els grups…
           </p>
         ) : (
-          <GroupList groups={groups} />
+          <>
+            {/* With only closed groups, «Encara no tens grups.» would not be true. */}
+            {(openGroups.length > 0 || closedGroups.length === 0) && (
+              <GroupList groups={openGroups} />
+            )}
+            {closedGroups.length > 0 && (
+              <section className="flex flex-col gap-3">
+                <h2 className="text-lg font-semibold text-slate-900">Grups tancats</h2>
+                <GroupList groups={closedGroups} />
+              </section>
+            )}
+          </>
         )}
       </main>
       <BottomNav />

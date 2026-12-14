@@ -9,13 +9,15 @@ import FormAlert from "../../../components/ui/FormAlert";
 import SessionLoading from "../../auth/components/SessionLoading";
 import { selectAccountOptions, type AccountOption } from "../accountOptions";
 import DeleteTransactionButton from "../components/DeleteTransactionButton";
+import RecurringMovementNotice from "../components/RecurringMovementNotice";
 import TransactionFormFields from "../components/TransactionFormFields";
 import { useTransactionForm } from "../hooks/useTransactionForm";
 
 /**
  * US2.2: edit one of the user's transactions, reached at /transactions/:transactionId/edit.
  * Also loads its recurrence rule (US2.5) so the switch starts with the saved values,
- * and the user's accounts for the «Compte» dropdown (US3.5).
+ * the user's accounts for the «Compte» dropdown (US3.5), and shows a link to edit
+ * the recurring payment when the movement is linked (US2.6).
  */
 export default function EditTransactionPage() {
   const { transactionId = "" } = useParams();
@@ -85,9 +87,14 @@ function EditTransactionForm({
     recurrence,
   );
   const { fieldErrors, alert } = errors;
+  // Linked to a recurring payment but not its source: a movement the app generated.
+  const isGenerated = transaction.recurringId !== undefined && recurrence === null;
 
   return (
     <>
+      {transaction.recurringId !== undefined && (
+        <RecurringMovementNotice recurringId={transaction.recurringId} />
+      )}
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-5">
         {alert && <FormAlert title={alert.title} description={alert.description} />}
         <TransactionFormFields
@@ -96,6 +103,7 @@ function EditTransactionForm({
           accounts={accounts}
           disabled={isSubmitting}
           setField={setField}
+          showRecurrence={!isGenerated}
         />
 
         <Button type="submit" loading={isSubmitting} className="mt-2">

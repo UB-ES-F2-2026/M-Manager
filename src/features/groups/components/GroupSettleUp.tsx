@@ -5,6 +5,7 @@ import ConfirmDialog from "../../../components/ui/ConfirmDialog";
 import { formatMoney } from "../../../lib/money";
 import { useSettleDebt } from "../hooks/useSettleDebt";
 import { settleDebtDescription, transferSummary } from "../settleDebtTexts";
+import AccountField from "./AccountField";
 
 type GroupSettleUpProps = {
   groupId: string;
@@ -16,10 +17,22 @@ type GroupSettleUpProps = {
  * «Per saldar» of the group detail (US4.3): the suggested payments, each with
  * «Saldar deute». Any member can settle; once recorded, Convex recomputes the
  * balances and this list on its own.
+ * US4.5: the debtor also chooses «Pagat des de»; nobody else sees that field.
  */
 export default function GroupSettleUp({ groupId, summary }: GroupSettleUpProps) {
-  const { selected, isSettling, error, requestSettle, cancelSettle, confirmSettle } =
-    useSettleDebt(groupId);
+  const {
+    isReady,
+    accounts,
+    selected,
+    asksAccount,
+    account,
+    chooseAccount,
+    isSettling,
+    error,
+    requestSettle,
+    cancelSettle,
+    confirmSettle,
+  } = useSettleDebt(groupId);
   const transfers = summary?.transfers ?? [];
 
   return (
@@ -48,7 +61,9 @@ export default function GroupSettleUp({ groupId, summary }: GroupSettleUpProps) 
                   {formatMoney(transfer.amountCents)}
                 </p>
               </div>
-              <Button onClick={() => requestSettle(transfer)}>Saldar deute</Button>
+              <Button disabled={!isReady} onClick={() => requestSettle(transfer)}>
+                Saldar deute
+              </Button>
             </li>
           ))}
         </ul>
@@ -63,7 +78,17 @@ export default function GroupSettleUp({ groupId, summary }: GroupSettleUpProps) 
         error={error}
         onConfirm={confirmSettle}
         onCancel={cancelSettle}
-      />
+      >
+        {asksAccount && (
+          <AccountField
+            label="Pagat des de"
+            accounts={accounts}
+            value={account}
+            onChange={chooseAccount}
+            disabled={isSettling}
+          />
+        )}
+      </ConfirmDialog>
     </section>
   );
 }

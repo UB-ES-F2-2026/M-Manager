@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import { api } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { MAX_LABEL_LENGTH } from "./netWorth";
 import schema from "./schema";
 
@@ -447,5 +448,142 @@ describe("US3.2 · list", () => {
     const ana = await asUser(t, "Ana");
 
     expect(await ana.query(api.netWorth.list, {})).toEqual({ assets: [], debts: [] });
+  });
+});
+
+describe("US3.4 · delete and edit debts with payments", () => {
+  const PAYMENT_DATE = Date.parse("2026-11-10T00:00:00.000Z");
+  const DEBT = { concept: "Préstec cotxe", amountCents: 100000, dueDate: DUE_DATE };
+
+  /** Ana with a bank account of 2.000 € and a pending debt of 1.000 €. */
+  async function setupAnaWithDebt(extra: { paidOffAt?: number; amountCents?: number } = {}) {
+    const t = setup();
+    const userId = await t.run((ctx) => ctx.db.insert("users", { name: "Ana" }));
+    const ana = t.withIdentity({ subject: `${userId}|session` });
+    const { debtId, bankId } = await t.run(async (ctx) => ({
+      debtId: await ctx.db.insert("debts", { userId, ...DEBT, ...extra }),
+      bankId: await ctx.db.insert("assets", {
+        userId,
+        name: "CaixaBank",
+        type: "bankAccount",
+        amountCents: 200000,
+      }),
+    }));
+    return { t, ana, userId, debtId, bankId };
+  }
+
+  function getDebt(t: TestConvex, debtId: Id<"debts">) {
+    return t.run((ctx) => ctx.db.get(debtId));
+  }
+
+  it("does not delete a debt with payments and keeps its history", async () => {
+    const { t, ana, userId, debtId, bankId } = await setupAnaWithDebt();
+    await t.run((ctx) =>
+      ctx.db.insert("debtPayments", {
+        userId,
+        debtId,
+        accountId: bankId,
+        amountCents: 10000,
+        date: PAYMENT_DATE,
+      }),
+    );
+
+    await expectError(
+      ana.mutation(api.netWorth.removeDebt, { debtId }),
+      "DEBT_HAS_PAYMENTS",
+      "Aquest deute té pagaments i no es pot esborrar.",
+    );
+
+    expect(await getDebt(t, debtId)).not.toBeNull();
+    const payments = await t.run((ctx) => ctx.db.query("debtPayments").collect());
+    expect(payments).toHaveLength(1);
+  });
+
+  it("still deletes a debt without payments", async () => {
+    const { t, ana, debtId } = await setupAnaWithDebt();
+
+    await ana.mutation(api.netWorth.removeDebt, { debtId });
+
+    expect(await getDebt(t, debtId)).toBeNull();
+  });
+
+  it("pays off a pending debt edited to 0 without touching any account", async () => {
+    const { t, ana, debtId, bankId } = await setupAnaWithDebt();
+
+    const before = Date.now();
+    await ana.mutation(api.netWorth.updateDebt, { debtId, ...DEBT, amountCents: 0 });
+    const after = Date.now();
+
+    const debt = await getDebt(t, debtId);
+    expect(debt?.amountCents).toBe(0);
+    expect(debt?.paidOffAt).toBeGreaterThanOrEqual(before);
+    expect(debt?.paidOffAt).toBeLessThanOrEqual(after);
+    const bank = await t.run((ctx) => ctx.db.get(bankId));
+    expect(bank?.amountCents).toBe(200000);
+    expect((await ana.query(api.netWorth.list, {})).debts).toEqual([]);
+  });
+
+  it("keeps the paid-off date when a paid-off debt is saved again at 0", async () => {
+    const { t, ana, debtId } = await setupAnaWithDebt({
+      amountCents: 0,
+      paidOffAt: PAYMENT_DATE,
+    });
+
+    await ana.mutation(api.netWorth.updateDebt, {
+      debtId,
+      ...DEBT,
+      concept: "Préstec del cotxe",
+      amountCents: 0,
+    });
+
+    const debt = await getDebt(t, debtId);
+    expect(debt?.concept).toBe("Préstec del cotxe");
+    expect(debt?.paidOffAt).toBe(PAYMENT_DATE);
+  });
+
+  it("reopens a paid-off debt edited to more than 0", async () => {
+    const { t, ana, debtId } = await setupAnaWithDebt({
+      amountCents: 0,
+      paidOffAt: PAYMENT_DATE,
+    });
+
+    await ana.mutation(api.netWorth.updateDebt, { debtId, ...DEBT, amountCents: 5000 });
+
+    const debt = await getDebt(t, debtId);
+    expect(debt?.amountCents).toBe(5000);
+    expect(debt?.paidOffAt).toBeUndefined();
+    expect((await ana.query(api.netWorth.list, {})).debts).toHaveLength(1);
+    expect(await ana.query(api.netWorth.summary, {})).toEqual({
+      netWorthCents: 195000,
+      liquidityCents: 200000,
+    });
+  });
+
+  it("keeps a pending debt pending when edited to more than 0", async () => {
+    const { t, ana, debtId } = await setupAnaWithDebt();
+
+    await ana.mutation(api.netWorth.updateDebt, { debtId, ...DEBT, amountCents: 70000 });
+
+    const debt = await getDebt(t, debtId);
+    expect(debt?.amountCents).toBe(70000);
+    expect(debt?.paidOffAt).toBeUndefined();
+  });
+
+  it("rejects a debt amount that is not a whole number of cents", async () => {
+    const { ana, debtId } = await setupAnaWithDebt();
+
+    await expectError(
+      ana.mutation(api.netWorth.updateDebt, { debtId, ...DEBT, amountCents: 1.5 }),
+      "INVALID_AMOUNT",
+    );
+  });
+
+  it("still rejects creating a debt of 0", async () => {
+    const { ana } = await setupAnaWithDebt();
+
+    await expectError(
+      ana.mutation(api.netWorth.createDebt, { ...DEBT, amountCents: 0 }),
+      "INVALID_AMOUNT",
+    );
   });
 });

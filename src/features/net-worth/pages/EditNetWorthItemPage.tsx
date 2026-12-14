@@ -8,6 +8,7 @@ import SecondaryLink from "../../../components/ui/SecondaryLink";
 import SessionLoading from "../../auth/components/SessionLoading";
 import { accountHistoryPath } from "../../transactions/accountHistoryPath";
 import AccountActions from "../components/AccountActions";
+import DebtPaymentsSection from "../components/DebtPaymentsSection";
 import DeleteNetWorthItemButton from "../components/DeleteNetWorthItemButton";
 import NetWorthFormFields from "../components/NetWorthFormFields";
 import { isOpenAccount } from "../hooks/useCloseAccount";
@@ -26,7 +27,8 @@ type EditNetWorthItemPageProps = {
 /**
  * US3.2 AC3: edit an asset or a debt. The id comes from the URL.
  * An account (US3.5) can also be closed and links to its movements; a closed
- * one cannot be edited any more.
+ * one cannot be edited any more. A debt also shows «Registrar un pagament» and
+ * its payments (US3.4).
  */
 export default function EditNetWorthItemPage({ kind }: EditNetWorthItemPageProps) {
   const { itemId = "" } = useParams();
@@ -67,6 +69,7 @@ export default function EditNetWorthItemPage({ kind }: EditNetWorthItemPageProps
 
   return (
     <EditLayout title={TEXTS[kind].title}>
+      {kind === "debt" && debt && <DebtPaymentsSection debt={debt} />}
       {/* Navigates from here: deleting unmounts the form as soon as the query returns null. */}
       <EditNetWorthItemForm item={item} onDeleted={() => navigate("/", { replace: true })} />
     </EditLayout>
@@ -107,6 +110,7 @@ function EditNetWorthItemForm({ item, onDeleted }: { item: NetWorthItem; onDelet
           fieldErrors={fieldErrors}
           disabled={isSubmitting}
           setField={setField}
+          isEditing
         />
 
         <Button type="submit" loading={isSubmitting} className="mt-2">

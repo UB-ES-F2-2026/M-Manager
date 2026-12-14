@@ -3,14 +3,17 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
 import BottomNav from "../../../components/layout/BottomNav";
-import { PlusIcon } from "../../../components/ui/icons";
+import { PlusIcon, TransferIcon } from "../../../components/ui/icons";
 import HomeBudgetSummary from "../../budgets/components/HomeBudgetSummary";
 import NetWorthList from "../../net-worth/components/NetWorthList";
+import PaidOffDebtList from "../../net-worth/components/PaidOffDebtList";
 import NetWorthSummaryCard from "../../net-worth/components/NetWorthSummaryCard";
 import { formatMonthLabel, getMonthBounds } from "../../transactions/monthBounds";
 import UpcomingPaymentsList from "../../transactions/components/UpcomingPaymentsList";
+import { RECURRING_LIST_PATH } from "../../transactions/recurringEditPath";
 import { selectRecentTransactions } from "../../transactions/selectRecentTransactions";
 import { getUpcomingRange } from "../../transactions/upcomingPayments";
+import { canTransfer, selectTransferAccounts } from "../../transfers/transferAccounts";
 import HomeHeader from "../components/HomeHeader";
 import HomeSection from "../components/HomeSection";
 import MonthlySavingsCard from "../components/MonthlySavingsCard";
@@ -26,6 +29,7 @@ export default function HomePage() {
   const user = useQuery(api.users.currentUser);
   const transactions = useQuery(api.transactions.list, {});
   const netWorth = useQuery(api.netWorth.list);
+  const paidOffDebts = useQuery(api.netWorth.listPaidOff);
   const netWorthSummary = useQuery(api.netWorth.summary);
   const [now] = useState(() => Date.now());
   const monthBounds = getMonthBounds(now);
@@ -54,7 +58,10 @@ export default function HomePage() {
             monthLabel={formatMonthLabel(now)}
           />
         )}
-        <HomeSection title="Pròxims pagaments" action={{ label: "Veure'ls tots", disabled: true }}>
+        <HomeSection
+          title="Pròxims pagaments"
+          action={{ label: "Veure'ls tots", to: RECURRING_LIST_PATH }}
+        >
           <UpcomingPaymentsList payments={upcomingPayments} nowMs={now} />
         </HomeSection>
         <Link
@@ -64,6 +71,16 @@ export default function HomePage() {
           <PlusIcon className="size-5" />
           Afegir moviment
         </Link>
+        {netWorth !== undefined && canTransfer(selectTransferAccounts(netWorth.assets)) && (
+          // US3.6: only with at least two accounts to move money between.
+          <Link
+            to="/transfers/new"
+            className="-mt-3 flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-3 text-sm font-medium text-primary"
+          >
+            <TransferIcon className="size-4" />
+            Transferir entre comptes
+          </Link>
+        )}
         <HomeSection title="Actius i deutes">
           {netWorth === undefined ? (
             <p className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">
@@ -80,6 +97,12 @@ export default function HomePage() {
           <PlusIcon className="size-4" />
           Afegir un actiu o un deute
         </Link>
+        {paidOffDebts !== undefined && paidOffDebts.length > 0 && (
+          // US3.4 AC4: paid-off debts leave «Actius i deutes» but can still be looked up.
+          <HomeSection title="Deutes liquidats">
+            <PaidOffDebtList debts={paidOffDebts} />
+          </HomeSection>
+        )}
         <HomeSection title="Pressupostos" action={{ label: "Veure'ls tots", to: "/budgets" }}>
           <HomeBudgetSummary budgets={budgets} />
         </HomeSection>

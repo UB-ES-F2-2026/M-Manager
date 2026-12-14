@@ -6,6 +6,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import BottomNav from "../../../components/layout/BottomNav";
 import { TransferIcon } from "../../../components/ui/icons";
 import { formatRelativeDay } from "../../../lib/dates";
+import TransferHistoryItem from "../../transfers/components/TransferHistoryItem";
 import { HISTORY_ACCOUNT_PARAM } from "../accountHistoryPath";
 import { selectHistoryAccounts } from "../accountOptions";
 import HistoryFilterBar from "../components/HistoryFilterBar";
@@ -22,6 +23,7 @@ import {
  * US2.3: every transaction of the user, newest first, grouped by day and filterable.
  * US3.5: also by account. `?account=<id>` («Veure'n els moviments») starts the
  * history already filtered by that account.
+ * US3.6: transfers between accounts show up too, and open their edit screen.
  */
 export default function TransactionHistoryPage() {
   const [searchParams] = useSearchParams();
@@ -88,15 +90,20 @@ export default function TransactionHistoryPage() {
                 {formatRelativeDay(day.dayStartMs, now)}
               </h2>
               <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                {day.transactions.map((transaction) => (
-                  <TransactionHistoryItem
-                    key={transaction._id}
-                    transaction={transaction}
-                    accountLabel={
-                      transaction.accountId && accountLabels.get(transaction.accountId)
-                    }
-                  />
-                ))}
+                {day.entries.map((entry) =>
+                  entry.kind === "transfer" ? (
+                    <TransferHistoryItem key={entry.transfer._id} transfer={entry.transfer} />
+                  ) : (
+                    <TransactionHistoryItem
+                      key={entry.transaction._id}
+                      transaction={entry.transaction}
+                      accountLabel={
+                        entry.transaction.accountId &&
+                        accountLabels.get(entry.transaction.accountId)
+                      }
+                    />
+                  ),
+                )}
               </ul>
             </section>
           ))

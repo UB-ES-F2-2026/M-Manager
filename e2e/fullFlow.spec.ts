@@ -1,4 +1,5 @@
-import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { euros, openSecondBrowser, section, signUp, uniqueId } from "./helpers.ts";
 
 /**
  * Full journey of two real users in two browsers, against a real Convex backend:
@@ -7,56 +8,11 @@ import { expect, test, type Browser, type Page, type TestInfo } from "@playwrigh
  * → balances and «Saldar deute» (US4.3), with both screens updating live.
  */
 
-const PASSWORD = "Secret123!";
-/** Unique per run, so the test can run again against the same deployment. */
-const RUN_ID = `${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
-const ANA = `Ana E2E ${RUN_ID}`;
-const BERT = `Bert E2E ${RUN_ID}`;
-const GROUP = `Viatge E2E ${RUN_ID}`;
-
-/** `Intl` writes "85,00 €" with a non-breaking space before the euro sign. */
-function euros(amount: string): RegExp {
-  return new RegExp(`${amount.replace(".", "\\.")}\\s€`);
-}
-
-/** A second, independent browser (own cookies and session) with the same phone settings. */
-async function openSecondBrowser(browser: Browser, testInfo: TestInfo): Promise<Page> {
-  const { baseURL, locale, timezoneId, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } =
-    testInfo.project.use;
-  const context = await browser.newContext({
-    baseURL,
-    locale,
-    timezoneId,
-    viewport,
-    userAgent,
-    deviceScaleFactor,
-    isMobile,
-    hasTouch,
-  });
-  return context.newPage();
-}
-
-/** The group detail block under the heading `title` («Membres», «Balanços»…). */
-function section(page: Page, title: string) {
-  return page.locator("section").filter({ has: page.getByRole("heading", { name: title }) });
-}
-
-async function signUp(page: Page, name: string): Promise<void> {
-  const email = `${name.toLowerCase().replace(/\s+/g, ".")}@e2e.m-manager.test`;
-  await page.goto("/register");
-  await page.getByLabel("Nom").fill(name);
-  await page.getByLabel("Correu electrònic").fill(email);
-  await page.getByLabel("Contrasenya", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: "Crear compte" }).click();
-
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("link", { name: "Afegir moviment" })).toBeVisible();
-}
-
 test("sign up, expense, budget, group and settle up", async ({ page, browser }, testInfo) => {
-  await test.step("US1.1 · Ana creates her account and lands on the home screen", async () => {
-    await signUp(page, ANA);
-  });
+  const groupName = `Viatge E2E ${uniqueId()}`;
+
+  const ana = await test.step("US1.1 · Ana creates her account and lands on the home screen", () =>
+    signUp(page, "Ana"));
 
   await test.step("US2.1 · Ana adds an 85 € restaurant expense", async () => {
     await page.getByRole("link", { name: "Afegir moviment" }).click();
@@ -97,25 +53,26 @@ test("sign up, expense, budget, group and settle up", async ({ page, browser }, 
     await page.goto("/groups");
     // The empty list repeats the link; the main button is the first one.
     await page.getByRole("link", { name: "Crear un grup" }).first().click();
-    await page.getByLabel("Nom").fill(GROUP);
+    await page.getByLabel("Nom").fill(groupName);
     await page.getByRole("button", { name: "Crear grup" }).click();
 
-    await expect(page.getByRole("heading", { name: GROUP })).toBeVisible();
+    await expect(page.getByRole("heading", { name: groupName })).toBeVisible();
     groupCode = (await page.getByText("Codi del grup").locator("xpath=following-sibling::p").innerText()).trim();
     expect(groupCode).toMatch(/^[A-Z0-9]{6}$/);
   });
 
   const bert = await openSecondBrowser(browser, testInfo);
 
-  await test.step("US4.1 · Bert signs up in another browser and joins with the code", async () => {
-    await signUp(bert, BERT);
+  const bertUser = await test.step("US4.1 · Bert signs up in another browser and joins with the code", async () => {
+    const user = await signUp(bert, "Bert");
     await bert.goto("/groups/join");
     await bert.getByLabel("Codi del grup").fill(groupCode);
     await bert.getByRole("button", { name: "Unir-me" }).click();
 
-    await expect(bert.getByRole("heading", { name: GROUP })).toBeVisible();
+    await expect(bert.getByRole("heading", { name: groupName })).toBeVisible();
     // Ana's screen shows the new member without reloading (Convex reactive query).
-    await expect(section(page, "Membres").getByText(BERT, { exact: true })).toBeVisible();
+    await expect(section(page, "Membres").getByText(user.name, { exact: true })).toBeVisible();
+    return user;
   });
 
   await test.step("US4.2 · Ana pays a 60 € dinner split equally between both", async () => {
@@ -125,24 +82,24 @@ test("sign up, expense, budget, group and settle up", async ({ page, browser }, 
     await expect(page.getByRole("radio", { name: "Igual" })).toHaveAttribute("aria-checked", "true");
     await page.getByRole("button", { name: "Desar despesa" }).click();
 
-    await expect(page.getByRole("heading", { name: GROUP })).toBeVisible();
+    await expect(page.getByRole("heading", { name: groupName })).toBeVisible();
     await expect(page.getByText("Sopar del grup")).toBeVisible();
   });
 
   await test.step("US4.3 · both see who owes whom: «Bert paga a Ana 30,00 €»", async () => {
     for (const screen of [page, bert]) {
-      const card = screen.getByRole("listitem").filter({ hasText: `${BERT} paga a ${ANA}` });
+      const card = screen.getByRole("listitem").filter({ hasText: `${bertUser.name} paga a ${ana.name}` });
       await expect(card).toContainText(euros("30,00"));
       const balances = section(screen, "Balanços");
-      await expect(balances.getByRole("listitem").filter({ hasText: ANA })).toContainText("Li deuen");
-      await expect(balances.getByRole("listitem").filter({ hasText: BERT })).toContainText("Deu");
+      await expect(balances.getByRole("listitem").filter({ hasText: ana.name })).toContainText("Li deuen");
+      await expect(balances.getByRole("listitem").filter({ hasText: bertUser.name })).toContainText("Deu");
     }
   });
 
   await test.step("US4.3 · Bert settles the debt and both screens show everyone even", async () => {
     await bert.getByRole("button", { name: "Saldar deute" }).click();
     const dialog = bert.getByRole("alertdialog", { name: "Saldar deute" });
-    await expect(dialog).toContainText(`Es registrarà que ${BERT} ha pagat`);
+    await expect(dialog).toContainText(`Es registrarà que ${bertUser.name} ha pagat`);
     await dialog.getByRole("button", { name: "Confirmar pagament" }).click();
     await expect(dialog).toBeHidden();
 
