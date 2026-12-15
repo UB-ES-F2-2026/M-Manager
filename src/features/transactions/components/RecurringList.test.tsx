@@ -26,10 +26,13 @@ function payment(concept: string, status: RecurrenceStatus): RecurringPayment {
   };
 }
 
-function renderList(payments: RecurringPayment[]) {
+function renderList(
+  payments: RecurringPayment[],
+  accountLabels: ReadonlyMap<Id<"assets">, string> = new Map(),
+) {
   render(
     <MemoryRouter>
-      <RecurringList payments={payments} />
+      <RecurringList payments={payments} accountLabels={accountLabels} />
     </MemoryRouter>,
   );
 }
@@ -52,6 +55,21 @@ describe("RecurringList", () => {
     expect(
       within(screen.getByRole("region", { name: "Finalitzats" })).getByText("Spotify"),
     ).toBeTruthy();
+  });
+
+  it("shows the account of each payment, and none for «Sense compte» (US3.5)", () => {
+    const bank = "bank" as Id<"assets">;
+    renderList(
+      [{ ...payment("Lloguer", "active"), accountId: bank }, payment("Netflix", "active")],
+      new Map([[bank, "Compte corrent"]]),
+    );
+
+    expect(screen.getByRole("link", { name: /Lloguer/ }).textContent).toContain(
+      "Subscripcions · Compte corrent · Mensual, dia 24",
+    );
+    expect(screen.getByRole("link", { name: /Netflix/ }).textContent).toContain(
+      "Subscripcions · Mensual, dia 24",
+    );
   });
 
   it("does not show the sections without payments", () => {

@@ -36,6 +36,21 @@ describe("recurringItemDetails", () => {
     );
   });
 
+  it("shows the account between the category and the frequency (US3.5)", () => {
+    expect(recurringItemDetails(payment(), "Compte corrent")).toBe(
+      "Subscripcions · Compte corrent · Mensual, dia 24",
+    );
+  });
+
+  it("also shows the account of a paused or finished payment", () => {
+    expect(recurringItemDetails(payment({ status: "paused" }), "Efectiu")).toBe(
+      "Subscripcions · Efectiu · Mensual, dia 24 · Pausat",
+    );
+    expect(recurringItemDetails(payment({ status: "finished" }), "Efectiu (tancat)")).toBe(
+      "Subscripcions · Efectiu (tancat) · Finalitzat",
+    );
+  });
+
   it("shows the day and month of a yearly payment", () => {
     expect(
       recurringItemDetails(
