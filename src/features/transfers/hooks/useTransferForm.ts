@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { assertValidAmountCents, assertValidConcept } from "../../../../convex/lib/validation";
+import type { AccountOption } from "../../../lib/accountOptions";
 import { formatMoney, parseMoney } from "../../../lib/money";
 import {
   INVALID_AMOUNT_FORMAT_MESSAGE,
@@ -86,17 +87,17 @@ export function transferToFields(transfer: Doc<"transfers">): TransferFields {
  * destination loses it.
  */
 export function availableBalanceCents(
-  account: Pick<Doc<"assets">, "_id" | "amountCents">,
+  account: Pick<AccountOption, "id" | "balanceCents">,
   previous?: SavedTransfer,
 ): number {
   if (!previous) {
-    return account.amountCents;
+    return account.balanceCents;
   }
-  let balance = account.amountCents;
-  if (previous.fromAccountId === account._id) {
+  let balance = account.balanceCents;
+  if (previous.fromAccountId === account.id) {
     balance += previous.amountCents;
   }
-  if (previous.toAccountId === account._id) {
+  if (previous.toAccountId === account.id) {
     balance -= previous.amountCents;
   }
   return balance;
@@ -136,7 +137,7 @@ function backendMessage(check: () => void): string | null {
 export function parseTransferFields(
   fields: TransferFields,
   nowMs: number,
-  accounts: readonly Doc<"assets">[] = [],
+  accounts: readonly AccountOption[] = [],
   previous?: SavedTransfer,
 ): { args: CreateTransferArgs | null; errors: TransferFieldErrors } {
   const errors: TransferFieldErrors = {};
@@ -162,7 +163,7 @@ export function parseTransferFields(
     }
   }
 
-  const origin = accounts.find((account) => account._id === fields.fromAccountId);
+  const origin = accounts.find((account) => account.id === fields.fromAccountId);
   const available = origin ? availableBalanceCents(origin, previous) : 0;
   if (!errors.amount && amountCents !== null && origin && amountCents > available) {
     errors.amount = insufficientBalanceMessage(origin.name, Math.max(available, 0));
@@ -264,7 +265,7 @@ export function getTransferErrors(error: unknown): TransferErrors {
  * `accounts` are the user's bank accounts and cash, with their balances.
  */
 export function useTransferForm(
-  accounts: readonly Doc<"assets">[],
+  accounts: readonly AccountOption[],
   transfer?: Doc<"transfers">,
 ) {
   const createTransfer = useMutation(api.transfers.create);

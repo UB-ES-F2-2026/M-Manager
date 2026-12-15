@@ -1,13 +1,13 @@
 import { useQuery } from "convex/react";
 import { Link } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
-import type { Doc } from "../../../../convex/_generated/dataModel";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
+import { selectAccountOptions, type AccountOption } from "../../../lib/accountOptions";
 import SessionLoading from "../../auth/components/SessionLoading";
 import TransferFormFields from "../components/TransferFormFields";
 import { useTransferForm } from "../hooks/useTransferForm";
-import { canTransfer, selectTransferAccounts } from "../transferAccounts";
+import { canTransfer } from "../transferAccounts";
 
 /** US3.6: move money between two of the user's own accounts. Route: /transfers/new */
 export default function NewTransferPage() {
@@ -17,7 +17,7 @@ export default function NewTransferPage() {
     return <SessionLoading />;
   }
 
-  const accounts = selectTransferAccounts(netWorth.assets);
+  const accounts = selectAccountOptions(netWorth.assets);
 
   return (
     <main className="flex min-h-screen justify-center bg-white px-6 py-8">
@@ -43,7 +43,7 @@ export default function NewTransferPage() {
 }
 
 /** Mounted once the accounts have loaded, so the dropdowns start with them. */
-function TransferForm({ accounts }: { accounts: Doc<"assets">[] }) {
+function TransferForm({ accounts }: { accounts: AccountOption[] }) {
   const { fields, errors, isSubmitting, setField, handleSubmit } = useTransferForm(accounts);
   const { fieldErrors, alert } = errors;
 

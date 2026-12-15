@@ -5,6 +5,7 @@ import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { SETTLEMENT_NOT_PENDING_MESSAGE } from "../../../../convex/groups";
+import { formatMoney } from "../../../lib/money";
 import { CONFIRM_RECEIPT_ERROR_MESSAGE } from "../hooks/useConfirmReceipt";
 import GroupPendingConfirmations from "./GroupPendingConfirmations";
 
@@ -114,7 +115,11 @@ describe("GroupPendingConfirmations · «Confirmar recepció»", () => {
       within(select)
         .getAllByRole("option")
         .map((option) => option.textContent),
-    ).toEqual(["Compte nòmina", "Efectiu", "Sense compte"]);
+    ).toEqual([
+      `Compte nòmina · ${formatMoney(10000)}`,
+      `Efectiu · ${formatMoney(10000)}`,
+      "Sense compte",
+    ]);
     expect((select as HTMLSelectElement).value).toBe("asset-payroll");
   });
 
@@ -126,7 +131,7 @@ describe("GroupPendingConfirmations · «Confirmar recepció»", () => {
     const dialog = await openDialogFor(user, 1);
     await user.selectOptions(
       within(dialog).getByRole("combobox", { name: "Rebut a" }),
-      "Efectiu",
+      "asset-cash",
     );
     await user.click(
       within(dialog).getByRole("button", { name: "Confirmar recepció" }),

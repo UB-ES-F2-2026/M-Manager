@@ -14,7 +14,7 @@ import {
   suggestedShares,
   type GroupMember,
 } from "./hooks/useGroupExpenseForm";
-import { NO_ACCOUNT, type AccountChoice } from "./accountOptions";
+import { NO_ACCOUNT, type AccountChoice } from "../../lib/accountOptions";
 import { attemptConfirmReceipt } from "./hooks/useConfirmReceipt";
 import { attemptSettleDebt, type SettleDebtMutation } from "./hooks/useSettleDebt";
 import { balanceStatus, insufficientBalanceMessage, transferSummary } from "./settleDebtTexts";

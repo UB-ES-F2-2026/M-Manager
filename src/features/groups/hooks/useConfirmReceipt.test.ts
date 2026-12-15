@@ -1,48 +1,16 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it, vi } from "vitest";
-import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import type { Id } from "../../../../convex/_generated/dataModel";
 import {
   INVALID_ACCOUNT_MESSAGE,
   SETTLEMENT_NOT_FOUND_MESSAGE,
   SETTLEMENT_NOT_PENDING_MESSAGE,
 } from "../../../../convex/groups";
-import { accountOptions, defaultAccountChoice, NO_ACCOUNT } from "../accountOptions";
+import { NO_ACCOUNT } from "../../../lib/accountOptions";
 import { attemptConfirmReceipt, CONFIRM_RECEIPT_ERROR_MESSAGE } from "./useConfirmReceipt";
 
 const SETTLEMENT = "settlement-1" as Id<"groupSettlements">;
 const PAYROLL = "asset-payroll" as Id<"assets">;
-
-function asset(id: string, name: string, type: Doc<"assets">["type"]): Doc<"assets"> {
-  return {
-    _id: id as Id<"assets">,
-    _creationTime: 0,
-    userId: "user-ana" as Id<"users">,
-    name,
-    type,
-    amountCents: 1000,
-  };
-}
-
-describe("accountOptions", () => {
-  it("keeps only bank accounts and cash, in the same order", () => {
-    const assets = [
-      asset("a1", "Compte nòmina", "bankAccount"),
-      asset("a2", "Cotxe", "vehicle"),
-      asset("a3", "Efectiu", "cash"),
-      asset("a4", "Fons indexat", "investment"),
-    ];
-
-    expect(accountOptions(assets)).toEqual([
-      { _id: "a1", name: "Compte nòmina" },
-      { _id: "a3", name: "Efectiu" },
-    ]);
-  });
-
-  it("starts at the first account, or «Sense compte» with none", () => {
-    expect(defaultAccountChoice([{ _id: PAYROLL, name: "Compte nòmina" }])).toBe(PAYROLL);
-    expect(defaultAccountChoice([])).toBe(NO_ACCOUNT);
-  });
-});
 
 describe("attemptConfirmReceipt", () => {
   it("sends the chosen account and returns null", async () => {

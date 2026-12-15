@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import type { AssetType } from "../../../../convex/lib/assetTypes";
+import { selectAccountOptions } from "../../../lib/accountOptions";
 import { formatMoney } from "../../../lib/money";
 import {
   DEBT_PAID_OFF_ALERT,
@@ -12,7 +13,6 @@ import {
   parseDebtPaymentFields,
   PAYMENT_ERROR_ALERT,
   paysDebtOff,
-  selectPaymentAccounts,
   type DebtPaymentFields,
 } from "./useDebtPaymentForm";
 import { INVALID_AMOUNT_FORMAT_MESSAGE, REQUIRED_FIELD_MESSAGE } from "./useNetWorthForm";
@@ -21,7 +21,13 @@ import { INVALID_AMOUNT_FORMAT_MESSAGE, REQUIRED_FIELD_MESSAGE } from "./useNetW
 
 const NOW = new Date(2026, 11, 7, 10, 30).getTime();
 
-function asset(id: string, name: string, type: AssetType, amountCents: number): Doc<"assets"> {
+function asset(
+  id: string,
+  name: string,
+  type: AssetType,
+  amountCents: number,
+  closedAt?: number,
+): Doc<"assets"> {
   return {
     _id: id as Id<"assets">,
     _creationTime: 0,
@@ -29,12 +35,18 @@ function asset(id: string, name: string, type: AssetType, amountCents: number): 
     name,
     type,
     amountCents,
+    ...(closedAt === undefined ? {} : { closedAt }),
   };
 }
 
-const BANK = asset("bank", "Compte corrent", "bankAccount", 325000);
-const CASH = asset("cash", "Efectiu", "cash", 30000);
-const ACCOUNTS = [BANK, CASH];
+const BANK_ID = "bank" as Id<"assets">;
+const CASH_ID = "cash" as Id<"assets">;
+const ASSETS = [
+  asset("bank", "Compte corrent", "bankAccount", 325000),
+  asset("cash", "Efectiu", "cash", 30000),
+];
+const ACCOUNTS = selectAccountOptions(ASSETS);
+const CASH_ONLY = selectAccountOptions([ASSETS[1]]);
 
 const DEBT: Doc<"debts"> = {
   _id: "debt1" as Id<"debts">,
@@ -46,19 +58,22 @@ const DEBT: Doc<"debts"> = {
 };
 
 function fields(overrides: Partial<DebtPaymentFields> = {}): DebtPaymentFields {
-  return { amount: "600,00", date: "2026-12-07", accountId: "bank", ...overrides };
+  return { amount: "600,00", date: "2026-12-07", accountId: BANK_ID, ...overrides };
 }
 
 function parse(values: DebtPaymentFields) {
   return parseDebtPaymentFields(values, DEBT, ACCOUNTS, NOW);
 }
 
-describe("selectPaymentAccounts", () => {
-  it("keeps only bank accounts and cash", () => {
+describe("accounts to pay from (US3.5)", () => {
+  it("are the open bank accounts and cash only", () => {
     const fund = asset("fund", "Fons indexat", "investment", 1400000);
-    const flat = asset("flat", "Pis", "realEstate", 20000000);
+    const closed = asset("old", "Compte antic", "bankAccount", 0, 1);
 
-    expect(selectPaymentAccounts([BANK, fund, CASH, flat])).toEqual([BANK, CASH]);
+    expect(selectAccountOptions([...ASSETS, fund, closed]).map((account) => account.id)).toEqual([
+      BANK_ID,
+      CASH_ID,
+    ]);
   });
 });
 
@@ -72,7 +87,7 @@ describe("emptyDebtPaymentFields", () => {
   });
 
   it("chooses the account when there is only one", () => {
-    expect(emptyDebtPaymentFields(NOW, [CASH]).accountId).toBe("cash");
+    expect(emptyDebtPaymentFields(NOW, CASH_ONLY).accountId).toBe(CASH_ID);
   });
 });
 
@@ -94,7 +109,7 @@ describe("parseDebtPaymentFields", () => {
     expect(errors).toEqual({});
     expect(args).toEqual({
       debtId: DEBT._id,
-      accountId: BANK._id,
+      accountId: BANK_ID,
       amountCents: 60000,
       date: NOW,
     });
@@ -137,11 +152,11 @@ describe("parseDebtPaymentFields", () => {
   });
 
   it("allows paying the whole pending amount and the whole balance", () => {
-    expect(parse(fields({ amount: "300", accountId: "cash" })).args?.amountCents).toBe(30000);
+    expect(parse(fields({ amount: "300", accountId: CASH_ID })).args?.amountCents).toBe(30000);
   });
 
   it("rejects an account that is not in the list", () => {
-    expect(parse(fields({ accountId: "fund" })).errors.accountId).toBe(MISSING_ACCOUNT_MESSAGE);
+    expect(parse(fields({ accountId: "fund" as Id<"assets"> })).errors.accountId).toBe(MISSING_ACCOUNT_MESSAGE);
   });
 });
 

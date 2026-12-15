@@ -3,17 +3,15 @@ import type { ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc } from "../../../../convex/_generated/dataModel";
+import AccountField from "../../../components/ui/AccountField";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
 import TextField from "../../../components/ui/TextField";
+import { selectAccountOptions, type AccountOption } from "../../../lib/accountOptions";
 import { formatMoney } from "../../../lib/money";
 import SessionLoading from "../../auth/components/SessionLoading";
-import PaymentAccountField from "../components/PaymentAccountField";
-import {
-  paysDebtOff,
-  selectPaymentAccounts,
-  useDebtPaymentForm,
-} from "../hooks/useDebtPaymentForm";
+import NoPaymentAccounts from "../components/NoPaymentAccounts";
+import { paysDebtOff, useDebtPaymentForm } from "../hooks/useDebtPaymentForm";
 import { netWorthEditPath } from "../netWorthEditPath";
 
 /**
@@ -61,7 +59,7 @@ export default function DebtPaymentPage() {
       </div>
       <DebtPaymentForm
         debt={debt}
-        accounts={selectPaymentAccounts(netWorth.assets)}
+        accounts={selectAccountOptions(netWorth.assets)}
         onPaid={() => navigate(backTo, { replace: true })}
       />
     </PaymentLayout>
@@ -91,7 +89,7 @@ function DebtPaymentForm({
   onPaid,
 }: {
   debt: Doc<"debts">;
-  accounts: Doc<"assets">[];
+  accounts: AccountOption[];
   onPaid: () => void;
 }) {
   const { fields, errors, isSubmitting, setField, handleSubmit } = useDebtPaymentForm(
@@ -125,13 +123,19 @@ function DebtPaymentForm({
         error={fieldErrors.date}
         disabled={isSubmitting}
       />
-      <PaymentAccountField
-        accounts={accounts}
-        value={fields.accountId}
-        onChange={(accountId) => setField("accountId", accountId)}
-        error={fieldErrors.accountId}
-        disabled={isSubmitting}
-      />
+      {hasAccounts ? (
+        <AccountField
+          label="Compte d'origen"
+          accounts={accounts}
+          noAccount="none"
+          value={fields.accountId}
+          onChange={(accountId) => setField("accountId", accountId)}
+          error={fieldErrors.accountId}
+          disabled={isSubmitting}
+        />
+      ) : (
+        <NoPaymentAccounts />
+      )}
       {hasAccounts &&
         (paysDebtOff(fields, debt.amountCents) ? (
           <p className="rounded-xl bg-green-50 px-4 py-3 text-sm text-success">

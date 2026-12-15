@@ -8,7 +8,7 @@ import { TransferIcon } from "../../../components/ui/icons";
 import { formatRelativeDay } from "../../../lib/dates";
 import TransferHistoryItem from "../../transfers/components/TransferHistoryItem";
 import { HISTORY_ACCOUNT_PARAM } from "../accountHistoryPath";
-import { selectHistoryAccounts } from "../accountOptions";
+import { selectHistoryAccounts } from "../../../lib/accountOptions";
 import HistoryFilterBar from "../components/HistoryFilterBar";
 import TransactionHistoryItem from "../components/TransactionHistoryItem";
 import {

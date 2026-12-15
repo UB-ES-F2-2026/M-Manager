@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import type { AccountOption } from "../../../lib/accountOptions";
 import {
   INVALID_AMOUNT_FORMAT_MESSAGE,
   INVALID_DATE_MESSAGE,
@@ -25,15 +26,8 @@ const NOW = new Date(2026, 11, 11, 18, 30, 15, 250).getTime();
 const CURRENT = "current" as Id<"assets">;
 const SAVINGS = "savings" as Id<"assets">;
 
-function account(id: Id<"assets">, name: string, amountCents: number): Doc<"assets"> {
-  return {
-    _id: id,
-    _creationTime: 0,
-    userId: "user-1" as Id<"users">,
-    name,
-    type: "bankAccount",
-    amountCents,
-  };
+function account(id: Id<"assets">, name: string, balanceCents: number): AccountOption {
+  return { id, name, label: name, balanceCents };
 }
 
 // AC1: «Compte corrent» with 1.000 € and «Estalvi» with 500 €.

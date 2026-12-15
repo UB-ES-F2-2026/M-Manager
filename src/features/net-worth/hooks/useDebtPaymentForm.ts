@@ -3,8 +3,8 @@ import { ConvexError } from "convex/values";
 import { useState, type FormEvent } from "react";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
-import { LIQUID_ASSET_TYPES } from "../../../../convex/lib/assetTypes";
 import { assertValidAmountCents } from "../../../../convex/lib/validation";
+import type { AccountChoice, AccountOption } from "../../../lib/accountOptions";
 import { formatMoney, parseMoney } from "../../../lib/money";
 import { parseDateInput, toDateInputValue } from "../../transactions/hooks/useTransactionForm";
 import {
@@ -45,7 +45,7 @@ export type DebtPaymentFields = {
   /** Day from the date input, "YYYY-MM-DD". */
   date: string;
   /** Id of the chosen account, or "" while none is chosen. */
-  accountId: string;
+  accountId: AccountChoice;
 };
 
 export type DebtPaymentFieldErrors = Partial<Record<keyof DebtPaymentFields, string>>;
@@ -64,26 +64,18 @@ export type RecordDebtPaymentArgs = {
 };
 
 /**
- * Accounts a debt can be paid from: bank accounts and cash, the same types
- * the backend accepts (`INVALID_ACCOUNT` otherwise).
- */
-export function selectPaymentAccounts(assets: Doc<"assets">[]): Doc<"assets">[] {
-  return assets.filter((asset) => LIQUID_ASSET_TYPES.includes(asset.type));
-}
-
-/**
  * Empty form: dated today. With a single account it comes already chosen;
  * with more, the user has to pick one, so a payment never comes out of the
  * wrong account by mistake.
  */
 export function emptyDebtPaymentFields(
   nowMs: number,
-  accounts: Doc<"assets">[],
+  accounts: readonly AccountOption[],
 ): DebtPaymentFields {
   return {
     amount: "",
     date: toDateInputValue(nowMs),
-    accountId: accounts.length === 1 ? accounts[0]._id : "",
+    accountId: accounts.length === 1 ? accounts[0].id : "",
   };
 }
 
@@ -119,7 +111,7 @@ export function paysDebtOff(fields: DebtPaymentFields, pendingCents: number): bo
 export function parseDebtPaymentFields(
   fields: DebtPaymentFields,
   debt: Doc<"debts">,
-  accounts: Doc<"assets">[],
+  accounts: readonly AccountOption[],
   nowMs: number,
 ): { args: RecordDebtPaymentArgs | null; errors: DebtPaymentFieldErrors } {
   const errors: DebtPaymentFieldErrors = {};
@@ -138,17 +130,17 @@ export function parseDebtPaymentFields(
     errors.date = INVALID_DATE_MESSAGE;
   }
 
-  const account = accounts.find((item) => item._id === fields.accountId) ?? null;
+  const account = accounts.find((item) => item.id === fields.accountId) ?? null;
   if (account === null) {
     errors.accountId = MISSING_ACCOUNT_MESSAGE;
-  } else if (amountCents !== null && !errors.amount && amountCents > account.amountCents) {
-    errors.accountId = insufficientBalanceMessage(account.name, account.amountCents);
+  } else if (amountCents !== null && !errors.amount && amountCents > account.balanceCents) {
+    errors.accountId = insufficientBalanceMessage(account.name, account.balanceCents);
   }
 
   if (Object.keys(errors).length > 0 || amountCents === null || date === null || !account) {
     return { args: null, errors };
   }
-  return { args: { debtId: debt._id, accountId: account._id, amountCents, date }, errors };
+  return { args: { debtId: debt._id, accountId: account.id, amountCents, date }, errors };
 }
 
 type CodedErrorData = { code: string; message: string } & Record<string, unknown>;
@@ -209,11 +201,11 @@ export function getDebtPaymentErrors(error: unknown): DebtPaymentErrors {
 
 /**
  * Form state and submit logic of «Registrar un pagament» (US3.4).
- * `accounts` are the user's bank accounts and cash (`selectPaymentAccounts`).
+ * `accounts` are the user's open bank accounts and cash (`selectAccountOptions`).
  */
 export function useDebtPaymentForm(
   debt: Doc<"debts">,
-  accounts: Doc<"assets">[],
+  accounts: readonly AccountOption[],
   onPaid: () => void,
 ) {
   const recordPayment = useMutation(api.debtPayments.record);

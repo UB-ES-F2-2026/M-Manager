@@ -7,7 +7,7 @@ import type { RecurrenceInput } from "../../../../convex/lib/recurrenceFrequenci
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
 import SessionLoading from "../../auth/components/SessionLoading";
-import { selectAccountOptions, type AccountOption } from "../accountOptions";
+import { selectAccountOptions, type AccountOption } from "../../../lib/accountOptions";
 import DeleteTransactionButton from "../components/DeleteTransactionButton";
 import RecurringMovementNotice from "../components/RecurringMovementNotice";
 import TransactionFormFields from "../components/TransactionFormFields";

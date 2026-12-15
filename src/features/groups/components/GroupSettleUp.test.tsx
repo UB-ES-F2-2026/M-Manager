@@ -6,6 +6,7 @@ import { ConvexError } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel";
 import { GROUP_NOT_FOUND_MESSAGE, TRANSFER_NOT_PENDING_MESSAGE } from "../../../../convex/groups";
+import { formatMoney } from "../../../lib/money";
 import { SETTLE_DEBT_ERROR_MESSAGE } from "../hooks/useSettleDebt";
 import GroupSettleUp from "./GroupSettleUp";
 
@@ -239,8 +240,8 @@ describe("GroupSettleUp · «Pagat des de» (US4.5)", () => {
     const select = paidFrom(await openDialogFor(user, 0));
 
     expect([...(select?.options ?? [])].map((option) => option.text)).toEqual([
-      "Compte nòmina",
-      "Efectiu",
+      `Compte nòmina · ${formatMoney(10000)}`,
+      `Efectiu · ${formatMoney(10000)}`,
       "Sense compte",
     ]);
     expect(select?.value).toBe(PAYROLL);
@@ -253,7 +254,7 @@ describe("GroupSettleUp · «Pagat des de» (US4.5)", () => {
     render(<GroupSettleUp groupId="group-1" summary={SUMMARY} />);
 
     const dialog = await openDialogFor(user, 0);
-    await user.selectOptions(paidFrom(dialog)!, "Efectiu");
+    await user.selectOptions(paidFrom(dialog)!, CASH);
     await user.click(confirm(dialog));
 
     expect(settleDebt).toHaveBeenCalledWith({
@@ -325,7 +326,7 @@ describe("GroupSettleUp · «Pagat des de» (US4.5)", () => {
       "No hi ha prou saldo a Compte nòmina (20,00 €).",
     );
 
-    await user.selectOptions(paidFrom(dialog)!, "Efectiu");
+    await user.selectOptions(paidFrom(dialog)!, CASH);
     expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 

@@ -5,7 +5,7 @@ import type { Id } from "../../../../convex/_generated/dataModel";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
 import SessionLoading from "../../auth/components/SessionLoading";
-import { lastUsedAccountId, selectAccountOptions, type AccountOption } from "../accountOptions";
+import { lastUsedAccountId, selectAccountOptions, type AccountOption } from "../../../lib/accountOptions";
 import TransactionFormFields from "../components/TransactionFormFields";
 import { useTransactionForm } from "../hooks/useTransactionForm";
 
