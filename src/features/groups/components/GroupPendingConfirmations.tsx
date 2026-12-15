@@ -2,7 +2,7 @@ import Button from "../../../components/ui/Button";
 import ConfirmDialog from "../../../components/ui/ConfirmDialog";
 import { useConfirmReceipt, type PendingPayment } from "../hooks/useConfirmReceipt";
 import { confirmReceiptDescription, pendingPaymentText } from "../settleDebtTexts";
-import AccountField from "./AccountField";
+import AccountField from "../../../components/ui/AccountField";
 
 type GroupPendingConfirmationsProps = {
   /** Result of `api.groups.listPendingConfirmations`; undefined while it loads. */
@@ -59,6 +59,7 @@ export default function GroupPendingConfirmations({ payments }: GroupPendingConf
       >
         <AccountField
           label="Rebut a"
+          noAccount="last"
           accounts={accounts}
           value={account}
           onChange={setAccount}

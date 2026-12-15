@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Doc, Id } from "../../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
 import {
   accountLabel,
+  defaultAccountChoice,
   lastUsedAccountId,
+  NO_ACCOUNT,
   selectAccountOptions,
   selectHistoryAccounts,
 } from "./accountOptions";
@@ -39,8 +41,8 @@ describe("accountLabel", () => {
 describe("selectAccountOptions", () => {
   it("keeps open bank accounts and cash only", () => {
     expect(selectAccountOptions([BANK, HOUSE, OLD, CASH])).toEqual([
-      { id: BANK._id, label: "Compte nòmina", balanceCents: 100000 },
-      { id: CASH._id, label: "Efectiu", balanceCents: 5000 },
+      { id: BANK._id, name: "Compte nòmina", label: "Compte nòmina", balanceCents: 100000 },
+      { id: CASH._id, name: "Efectiu", label: "Efectiu", balanceCents: 5000 },
     ]);
   });
 
@@ -49,6 +51,38 @@ describe("selectAccountOptions", () => {
       "Compte nòmina",
       "Compte antic (tancat)",
     ]);
+  });
+});
+
+describe("selectAccountOptions · every form (#279)", () => {
+  const OTHER_OLD = asset("Efectiu antic", "cash", 0, 2);
+
+  it("keeps both closed accounts of a transfer being edited", () => {
+    expect(
+      selectAccountOptions([BANK, OLD, OTHER_OLD], OLD._id, OTHER_OLD._id).map(
+        (option) => option.label,
+      ),
+    ).toEqual(["Compte nòmina", "Compte antic (tancat)", "Efectiu antic (tancat)"]);
+  });
+
+  it("ignores missing ids, as when the movement has no account", () => {
+    expect(selectAccountOptions([BANK, OLD], undefined).map((option) => option.id)).toEqual([
+      BANK._id,
+    ]);
+  });
+
+  it("keeps the plain name for messages, also for a closed account", () => {
+    expect(selectAccountOptions([OLD], OLD._id)[0]).toMatchObject({
+      name: "Compte antic",
+      label: "Compte antic (tancat)",
+    });
+  });
+});
+
+describe("defaultAccountChoice", () => {
+  it("starts at the first open account, or «Sense compte» with none", () => {
+    expect(defaultAccountChoice(selectAccountOptions([OLD, CASH, BANK]))).toBe(CASH._id);
+    expect(defaultAccountChoice(selectAccountOptions([OLD]))).toBe(NO_ACCOUNT);
   });
 });
 

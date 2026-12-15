@@ -5,7 +5,7 @@ import {
   TRANSACTION_CATEGORIES,
   type TransactionCategory,
 } from "../../../../convex/lib/transactionCategories";
-import type { AccountOption } from "../accountOptions";
+import type { AccountOption } from "../../../lib/accountOptions";
 import { CATEGORY_LABELS } from "../categoryLabels";
 import {
   hasActiveFilters,

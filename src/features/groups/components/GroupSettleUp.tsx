@@ -5,7 +5,7 @@ import ConfirmDialog from "../../../components/ui/ConfirmDialog";
 import { formatMoney } from "../../../lib/money";
 import { useSettleDebt } from "../hooks/useSettleDebt";
 import { settleDebtDescription, transferSummary } from "../settleDebtTexts";
-import AccountField from "./AccountField";
+import AccountField from "../../../components/ui/AccountField";
 
 type GroupSettleUpProps = {
   groupId: string;
@@ -82,6 +82,7 @@ export default function GroupSettleUp({ groupId, summary }: GroupSettleUpProps) 
         {asksAccount && (
           <AccountField
             label="Pagat des de"
+            noAccount="last"
             accounts={accounts}
             value={account}
             onChange={chooseAccount}

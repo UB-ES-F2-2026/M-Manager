@@ -1,13 +1,13 @@
-import { useId } from "react";
-import type { Doc, Id } from "../../../../convex/_generated/dataModel";
+import AccountField from "../../../components/ui/AccountField";
 import TextField from "../../../components/ui/TextField";
-import { formatMoney } from "../../../lib/money";
+import type { AccountOption } from "../../../lib/accountOptions";
 import type { TransferFieldErrors, TransferFields } from "../hooks/useTransferForm";
 
 type TransferFormFieldsProps = {
   fields: TransferFields;
   fieldErrors: TransferFieldErrors;
-  accounts: readonly Doc<"assets">[];
+  /** Open accounts (`selectAccountOptions`), and the closed ones of the transfer being edited. */
+  accounts: readonly AccountOption[];
   disabled: boolean;
   setField: <K extends keyof TransferFields>(name: K, value: TransferFields[K]) => void;
 };
@@ -27,6 +27,7 @@ export default function TransferFormFields({
         name="fromAccountId"
         value={fields.fromAccountId}
         accounts={accounts}
+        noAccount="none"
         onChange={(accountId) => setField("fromAccountId", accountId)}
         error={fieldErrors.fromAccountId}
         disabled={disabled}
@@ -36,6 +37,7 @@ export default function TransferFormFields({
         name="toAccountId"
         value={fields.toAccountId}
         accounts={accounts}
+        noAccount="none"
         onChange={(accountId) => setField("toAccountId", accountId)}
         error={fieldErrors.toAccountId}
         disabled={disabled}
@@ -72,62 +74,5 @@ export default function TransferFormFields({
         disabled={disabled}
       />
     </>
-  );
-}
-
-/** Account dropdown with the same look as CategoryField; each option shows its balance. */
-function AccountField({
-  label,
-  name,
-  value,
-  accounts,
-  onChange,
-  error,
-  disabled,
-}: {
-  label: string;
-  name: string;
-  value: Id<"assets"> | "";
-  accounts: readonly Doc<"assets">[];
-  onChange: (value: Id<"assets"> | "") => void;
-  error?: string;
-  disabled: boolean;
-}) {
-  const selectId = useId();
-  const messageId = `${selectId}-message`;
-  const borderClasses = error ? "border-danger" : "border-slate-300 focus:border-primary";
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={selectId} className="text-sm font-medium text-slate-900">
-        {label}
-      </label>
-      <select
-        id={selectId}
-        name={name}
-        value={value}
-        onChange={(event) => onChange(event.target.value as Id<"assets"> | "")}
-        disabled={disabled}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? messageId : undefined}
-        className={`rounded-lg border bg-white px-3 py-2.5 text-sm outline-none disabled:bg-slate-100 disabled:text-slate-400 ${borderClasses} ${
-          value === "" ? "text-slate-400" : "text-slate-900"
-        }`}
-      >
-        <option value="" disabled>
-          Tria un compte
-        </option>
-        {accounts.map((account) => (
-          <option key={account._id} value={account._id} className="text-slate-900">
-            {account.name} · {formatMoney(account.amountCents)}
-          </option>
-        ))}
-      </select>
-      {error && (
-        <p id={messageId} role="alert" className="text-xs text-danger">
-          {error}
-        </p>
-      )}
-    </div>
   );
 }

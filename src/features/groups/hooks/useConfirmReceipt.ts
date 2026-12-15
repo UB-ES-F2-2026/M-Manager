@@ -4,11 +4,11 @@ import { useState } from "react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import {
-  accountOptions,
   defaultAccountChoice,
   NO_ACCOUNT,
+  selectAccountOptions,
   type AccountChoice,
-} from "../accountOptions";
+} from "../../../lib/accountOptions";
 
 export const CONFIRM_RECEIPT_ERROR_MESSAGE =
   "No s'ha pogut confirmar el pagament. Torna-ho a provar.";
@@ -70,7 +70,7 @@ export async function attemptConfirmReceipt(
 export function useConfirmReceipt() {
   const confirmSettlement = useMutation(api.groups.confirmSettlement);
   const netWorth = useQuery(api.netWorth.list);
-  const accounts = netWorth === undefined ? [] : accountOptions(netWorth.assets);
+  const accounts = netWorth === undefined ? [] : selectAccountOptions(netWorth.assets);
   const [selected, setSelected] = useState<PendingPayment | null>(null);
   const [account, setAccount] = useState<AccountChoice>(NO_ACCOUNT);
   const [isConfirming, setIsConfirming] = useState(false);

@@ -5,11 +5,11 @@ import { api } from "../../../../convex/_generated/api";
 import type { Doc } from "../../../../convex/_generated/dataModel";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
+import { selectAccountOptions, type AccountOption } from "../../../lib/accountOptions";
 import SessionLoading from "../../auth/components/SessionLoading";
 import DeleteTransferButton from "../components/DeleteTransferButton";
 import TransferFormFields from "../components/TransferFormFields";
 import { useTransferForm } from "../hooks/useTransferForm";
-import { selectTransferAccounts } from "../transferAccounts";
 
 const HISTORY_PATH = "/transactions";
 
@@ -43,7 +43,12 @@ export default function EditTransferPage() {
       {/* Navigates from here: deleting unmounts the form as soon as `get` returns null. */}
       <EditTransferForm
         transfer={transfer}
-        accounts={selectTransferAccounts(netWorth.assets)}
+        // A closed account of this transfer stays, as «{nom} (tancat)», so saving keeps it.
+        accounts={selectAccountOptions(
+          netWorth.assets,
+          transfer.fromAccountId,
+          transfer.toAccountId,
+        )}
         onDeleted={() => navigate(HISTORY_PATH, { replace: true })}
       />
     </EditLayout>
@@ -73,7 +78,7 @@ function EditTransferForm({
   onDeleted,
 }: {
   transfer: Doc<"transfers">;
-  accounts: Doc<"assets">[];
+  accounts: AccountOption[];
   onDeleted: () => void;
 }) {
   const { fields, errors, isSubmitting, setField, handleSubmit } = useTransferForm(

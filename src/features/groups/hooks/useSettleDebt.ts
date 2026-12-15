@@ -4,11 +4,11 @@ import { useState } from "react";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import {
-  accountOptions,
   defaultAccountChoice,
   NO_ACCOUNT,
+  selectAccountOptions,
   type AccountChoice,
-} from "../accountOptions";
+} from "../../../lib/accountOptions";
 import { insufficientBalanceMessage } from "../settleDebtTexts";
 
 export const SETTLE_DEBT_ERROR_MESSAGE = "No s'ha pogut saldar el deute. Torna-ho a provar.";
@@ -105,7 +105,7 @@ export function useSettleDebt(groupId: string) {
   const netWorth = useQuery(api.netWorth.list);
   // Until both load we cannot tell whether to ask «Pagat des de».
   const isReady = user !== undefined && netWorth !== undefined;
-  const accounts = netWorth === undefined ? [] : accountOptions(netWorth.assets);
+  const accounts = netWorth === undefined ? [] : selectAccountOptions(netWorth.assets);
   const [selected, setSelected] = useState<SettleTransfer | null>(null);
   const [account, setAccount] = useState<AccountChoice>(NO_ACCOUNT);
   const [isSettling, setIsSettling] = useState(false);

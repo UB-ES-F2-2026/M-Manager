@@ -1,7 +1,7 @@
 import TextField from "../../../components/ui/TextField";
-import type { AccountOption } from "../accountOptions";
+import type { AccountOption } from "../../../lib/accountOptions";
 import type { TransactionFieldErrors, TransactionFields } from "../hooks/useTransactionForm";
-import AccountField from "./AccountField";
+import AccountField from "../../../components/ui/AccountField";
 import CategoryField from "./CategoryField";
 import RecurrenceFields from "./RecurrenceFields";
 import TransactionTypeToggle from "./TransactionTypeToggle";

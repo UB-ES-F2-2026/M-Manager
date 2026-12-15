@@ -13,7 +13,8 @@ import UpcomingPaymentsList from "../../transactions/components/UpcomingPayments
 import { RECURRING_LIST_PATH } from "../../transactions/recurringEditPath";
 import { selectRecentTransactions } from "../../transactions/selectRecentTransactions";
 import { getUpcomingRange } from "../../transactions/upcomingPayments";
-import { canTransfer, selectTransferAccounts } from "../../transfers/transferAccounts";
+import { selectAccountOptions } from "../../../lib/accountOptions";
+import { canTransfer } from "../../transfers/transferAccounts";
 import HomeHeader from "../components/HomeHeader";
 import HomeSection from "../components/HomeSection";
 import MonthlySavingsCard from "../components/MonthlySavingsCard";
@@ -71,7 +72,7 @@ export default function HomePage() {
           <PlusIcon className="size-5" />
           Afegir moviment
         </Link>
-        {netWorth !== undefined && canTransfer(selectTransferAccounts(netWorth.assets)) && (
+        {netWorth !== undefined && canTransfer(selectAccountOptions(netWorth.assets)) && (
           // US3.6: only with at least two accounts to move money between.
           <Link
             to="/transfers/new"

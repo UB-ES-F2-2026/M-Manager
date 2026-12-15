@@ -6,7 +6,7 @@ import {
   INVALID_ACCOUNT_MESSAGE,
   TRANSFER_NOT_PENDING_MESSAGE,
 } from "../../../../convex/groups";
-import { NO_ACCOUNT } from "../accountOptions";
+import { NO_ACCOUNT } from "../../../lib/accountOptions";
 import { insufficientBalanceMessage } from "../settleDebtTexts";
 import { attemptSettleDebt, SETTLE_DEBT_ERROR_MESSAGE } from "./useSettleDebt";
 
