@@ -9,6 +9,17 @@ const LONG_DATE = new Intl.DateTimeFormat(LOCALE, {
 
 const SHORT_DATE = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" });
 
+const FULL_DATE = new Intl.DateTimeFormat(LOCALE, {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+/** "6 de desembre del 2026": day, month and year. */
+export function formatFullDate(timestampMs: number): string {
+  return FULL_DATE.format(timestampMs);
+}
+
 /** "Diumenge, 18 d’octubre": weekday, day and month with a capital letter. */
 export function formatLongDate(timestampMs: number): string {
   const text = LONG_DATE.format(timestampMs);
@@ -27,7 +38,8 @@ export function formatRelativeDay(timestampMs: number, nowMs: number): string {
   return SHORT_DATE.format(timestampMs);
 }
 
-function startOfDay(timestampMs: number): number {
+/** Local midnight of the day of `timestampMs`, in ms. */
+export function startOfDay(timestampMs: number): number {
   const date = new Date(timestampMs);
   date.setHours(0, 0, 0, 0);
   return date.getTime();

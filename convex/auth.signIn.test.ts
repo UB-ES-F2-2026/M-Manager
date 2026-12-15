@@ -121,17 +121,23 @@ describe("US1.2 AC2 · generic error with wrong credentials", () => {
     ).toEqual(INVALID_CREDENTIALS);
   });
 
-  it("keeps the generic error after too many failed attempts", async () => {
-    const t = await setupWithAccount();
-    // Convex Auth locks the account after 10 failed attempts per hour.
-    for (let attempt = 0; attempt < 10; attempt++) {
-      await getErrorData(signIn(t, { email: ANA.email, password: "wrong-password" }));
-    }
+  // Ten scrypt sign-in attempts can exceed Vitest's 30s default on CI and leave
+  // convex-test with an open transaction, which fails the rest of this file.
+  it(
+    "keeps the generic error after too many failed attempts",
+    async () => {
+      const t = await setupWithAccount();
+      // Convex Auth locks the account after 10 failed attempts per hour.
+      for (let attempt = 0; attempt < 10; attempt++) {
+        await getErrorData(signIn(t, { email: ANA.email, password: "wrong-password" }));
+      }
 
-    expect(
-      await getErrorData(signIn(t, { email: ANA.email, password: ANA.password })),
-    ).toEqual(INVALID_CREDENTIALS);
-  });
+      expect(
+        await getErrorData(signIn(t, { email: ANA.email, password: ANA.password })),
+      ).toEqual(INVALID_CREDENTIALS);
+    },
+    60_000,
+  );
 
   it("does not create a session when the credentials are wrong", async () => {
     const t = await setupWithAccount();

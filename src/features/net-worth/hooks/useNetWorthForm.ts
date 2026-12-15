@@ -4,7 +4,11 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
 import type { Doc } from "../../../../convex/_generated/dataModel";
-import { ASSET_TYPES, type AssetType } from "../../../../convex/lib/assetTypes";
+import {
+  ASSET_TYPES,
+  LIQUID_ASSET_TYPES,
+  type AssetType,
+} from "../../../../convex/lib/assetTypes";
 import { parseMoney, toAmountInputValue } from "../../../lib/money";
 
 /** Same limit as MAX_LABEL_LENGTH in convex/netWorth.ts. */
@@ -134,7 +138,15 @@ function isAssetType(value: string): value is AssetType {
   return (ASSET_TYPES as readonly string[]).includes(value);
 }
 
-function parseAmount(amount: string): { amountCents: number | null; error?: string } {
+/**
+ * Euros as typed → positive integer cents. `allowZero` also accepts 0, only
+ * when editing a debt: 0 pays it off (US3.4). `parseMoney` already rejects
+ * negative amounts.
+ */
+function parseAmount(
+  amount: string,
+  allowZero: boolean,
+): { amountCents: number | null; error?: string } {
   if (amount.trim() === "") {
     return { amountCents: null, error: REQUIRED_FIELD_MESSAGE };
   }
@@ -142,7 +154,7 @@ function parseAmount(amount: string): { amountCents: number | null; error?: stri
   if (amountCents === null) {
     return { amountCents: null, error: INVALID_AMOUNT_FORMAT_MESSAGE };
   }
-  if (amountCents <= 0) {
+  if (amountCents === 0 && !allowZero) {
     return { amountCents: null, error: ZERO_AMOUNT_MESSAGE };
   }
   return { amountCents };
@@ -151,8 +163,14 @@ function parseAmount(amount: string): { amountCents: number | null; error?: stri
 /**
  * Checks the fields of the chosen kind with the same rules as the backend and
  * builds the request. `request` is null while there is any error.
+ * `allowZeroAmount` is only for editing a debt (0 pays it off, US3.4) or an
+ * account (0 lets it be closed, US3.5): see `allowsZeroAmount`.
+ * New items and other assets still need an amount greater than zero.
  */
-export function parseNetWorthFields(fields: NetWorthFields): {
+export function parseNetWorthFields(
+  fields: NetWorthFields,
+  { allowZeroAmount = false }: { allowZeroAmount?: boolean } = {},
+): {
   request: NetWorthRequest | null;
   errors: NetWorthFieldErrors;
 } {
@@ -165,7 +183,7 @@ export function parseNetWorthFields(fields: NetWorthFields): {
     errors.label = LABEL_MESSAGES[fields.kind].tooLong;
   }
 
-  const { amountCents, error: amountError } = parseAmount(fields.amount);
+  const { amountCents, error: amountError } = parseAmount(fields.amount, allowZeroAmount);
   if (amountError) {
     errors.amount = amountError;
   }
@@ -191,6 +209,24 @@ export function parseNetWorthFields(fields: NetWorthFields): {
     return { request: null, errors };
   }
   return { request: { kind: "debt", args: { concept: label, amountCents, dueDate } }, errors };
+}
+
+/**
+ * Whether the amount may be 0, with the same rules as the backend. Only when
+ * editing: a debt at 0 is paid off (US3.4), and an account (bank account or
+ * cash) at 0 can then be closed (US3.5). Like `updateAsset`, it depends on the
+ * type being saved, not the stored one.
+ */
+export function allowsZeroAmount(item: NetWorthItem | undefined, fields: NetWorthFields): boolean {
+  if (item === undefined) {
+    return false;
+  }
+  if (item.kind === "debt") {
+    return true;
+  }
+  return fields.kind === "asset" && isAssetType(fields.assetType)
+    ? LIQUID_ASSET_TYPES.includes(fields.assetType)
+    : false;
 }
 
 function isCodedError(data: unknown): data is { code: string; message: string } {
@@ -254,7 +290,9 @@ export function useNetWorthForm(item?: NetWorthItem) {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const { request, errors: fieldErrors } = parseNetWorthFields(fields);
+    const { request, errors: fieldErrors } = parseNetWorthFields(fields, {
+      allowZeroAmount: allowsZeroAmount(item, fields),
+    });
     setErrors({ fieldErrors });
     if (!request) {
       return;

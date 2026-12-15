@@ -1,12 +1,13 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type QueryCtx } from "./_generated/server";
+import { applyAccountDeltas, requireOwnedAccount } from "./lib/accountBalance";
 import { requireAuthUserId } from "./lib/auth";
 import { assertValidDateRange } from "./lib/dateRange";
 import { requireOwnedDocument } from "./lib/ownership";
 import { recurrenceInputValidator } from "./lib/recurrenceFrequencies";
 import {
   deleteRuleForSourceTransaction,
-  syncRuleSnapshotForTransaction,
   upsertRuleForTransaction,
 } from "./lib/recurringRules";
 import { transactionCategoryValidator } from "./lib/transactionCategories";
@@ -25,6 +26,8 @@ const transactionFields = {
   date: v.number(),
   category: transactionCategoryValidator,
   concept: v.string(),
+  /** Bank account or cash the money goes out of or into (US3.5). Missing means «Sense compte». */
+  accountId: v.optional(v.id("assets")),
 };
 
 /**
@@ -37,17 +40,53 @@ const recurrenceArg = {
   recurrence: v.optional(v.union(recurrenceInputValidator, v.null())),
 };
 
-/** Validates the user's fields and returns them ready to store (trimmed concept). */
-function validateTransactionFields(fields: {
+/** The fields of `transactionFields`, as the handlers receive them. */
+type TransactionInput = {
   type: "expense" | "income";
   amountCents: number;
   date: number;
   category: typeof transactionCategoryValidator.type;
   concept: string;
-}) {
+  accountId?: Id<"assets">;
+};
+
+/**
+ * Validates the user's fields and returns them ready to store (trimmed
+ * concept). The account, if any, must be one of the user's accounts (US3.5).
+ */
+async function validateTransactionFields(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  fields: TransactionInput,
+) {
   assertValidAmountCents(fields.amountCents);
   assertValidDate(fields.date);
-  return { ...fields, concept: assertValidConcept(fields.concept) };
+  const concept = assertValidConcept(fields.concept);
+  if (fields.accountId !== undefined) {
+    await requireOwnedAccount(ctx, userId, fields.accountId);
+  }
+  return { ...fields, concept };
+}
+
+/**
+ * Adds a movement's effect on its account to `deltas`: an income adds its
+ * amount and an expense takes it away (US3.5). `sign` -1 undoes the effect.
+ * «Sense compte» movements change nothing.
+ */
+function addTransactionDelta(
+  deltas: Map<Id<"assets">, number>,
+  transaction: Pick<Doc<"transactions">, "type" | "amountCents" | "accountId">,
+  sign: 1 | -1,
+): void {
+  if (transaction.accountId === undefined) {
+    return;
+  }
+  const effect =
+    transaction.type === "income" ? transaction.amountCents : -transaction.amountCents;
+  deltas.set(
+    transaction.accountId,
+    (deltas.get(transaction.accountId) ?? 0) + sign * effect,
+  );
 }
 
 /**
@@ -127,7 +166,13 @@ export const monthlySavings = query({
   },
 });
 
-/** Registers an income or expense for the signed-in user (US2.1 / US2.5). */
+/**
+ * Registers an income or expense for the signed-in user (US2.1 / US2.5).
+ * With an account, its balance changes at the same time (US3.5): an income
+ * adds the amount and an expense takes it away. An expense that would leave
+ * the account below 0 fails with `INSUFFICIENT_BALANCE` and nothing is saved.
+ * «Sense compte» movements change no balance.
+ */
 export const create = mutation({
   args: {
     ...transactionFields,
@@ -135,7 +180,11 @@ export const create = mutation({
   },
   handler: async (ctx, { recurrence, ...args }) => {
     const userId = await requireAuthUserId(ctx);
-    const fields = validateTransactionFields(args);
+    const fields = await validateTransactionFields(ctx, userId, args);
+
+    const deltas = new Map<Id<"assets">, number>();
+    addTransactionDelta(deltas, fields, 1);
+    await applyAccountDeltas(ctx, userId, deltas);
 
     const transactionId = await ctx.db.insert("transactions", {
       userId,
@@ -156,7 +205,15 @@ export const create = mutation({
   },
 });
 
-/** Edits one of the signed-in user's transactions (US2.2 / US2.5). */
+/**
+ * Edits one of the signed-in user's transactions (US2.2 / US2.5).
+ * Balances are corrected (US3.5): the old effect is undone and the new one
+ * applied, adding up the net change of each account, so changing the amount,
+ * the type or the account works the same way. If any account would end below
+ * 0, nothing is saved. Without `accountId` the movement becomes «Sense compte».
+ * Only this transaction changes: a linked rule keeps its payment data, and the
+ * recurrence switch can only change its frequency and day (US2.6).
+ */
 export const update = mutation({
   args: {
     transactionId: v.id("transactions"),
@@ -165,10 +222,17 @@ export const update = mutation({
   },
   handler: async (ctx, { transactionId, recurrence, ...args }) => {
     const userId = await requireAuthUserId(ctx);
-    await requireOwnedDocument(ctx, userId, transactionId, NOT_FOUND_MESSAGE);
-    const fields = validateTransactionFields(args);
+    const previous = await requireOwnedDocument(ctx, userId, transactionId, NOT_FOUND_MESSAGE);
+    const fields = await validateTransactionFields(ctx, userId, args);
 
-    await ctx.db.patch(transactionId, fields);
+    const deltas = new Map<Id<"assets">, number>();
+    addTransactionDelta(deltas, previous, -1);
+    addTransactionDelta(deltas, fields, 1);
+    await applyAccountDeltas(ctx, userId, deltas);
+
+    // An omitted optional arg is missing from `fields`, and a missing key would
+    // keep the old account in the patch. `undefined` removes it.
+    await ctx.db.patch(transactionId, { ...fields, accountId: fields.accountId });
 
     if (recurrence === null) {
       await deleteRuleForSourceTransaction(ctx, transactionId);
@@ -180,18 +244,25 @@ export const update = mutation({
         recurrence,
         sourceDateMs: fields.date,
       });
-    } else {
-      await syncRuleSnapshotForTransaction(ctx, transactionId, fields);
     }
   },
 });
 
-/** Deletes one of the signed-in user's transactions (US2.2). */
+/**
+ * Deletes one of the signed-in user's transactions (US2.2). Its effect on the
+ * account is undone (US3.5): deleting an expense gives the money back, and
+ * deleting an income takes it away. If that would leave the account below 0
+ * (the income was already spent), nothing is deleted.
+ */
 export const remove = mutation({
   args: { transactionId: v.id("transactions") },
   handler: async (ctx, { transactionId }) => {
     const userId = await requireAuthUserId(ctx);
-    await requireOwnedDocument(ctx, userId, transactionId, NOT_FOUND_MESSAGE);
+    const transaction = await requireOwnedDocument(ctx, userId, transactionId, NOT_FOUND_MESSAGE);
+
+    const deltas = new Map<Id<"assets">, number>();
+    addTransactionDelta(deltas, transaction, -1);
+    await applyAccountDeltas(ctx, userId, deltas);
 
     await deleteRuleForSourceTransaction(ctx, transactionId);
     await ctx.db.delete(transactionId);

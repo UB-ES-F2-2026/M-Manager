@@ -45,6 +45,20 @@ describe("attemptDeleteNetWorthItem", () => {
     ).resolves.toBe("No s'ha trobat aquest deute.");
   });
 
+  it("returns the backend message when the debt has payments (US3.4)", async () => {
+    const removers = makeRemovers();
+    removers.removeDebt.mockRejectedValue(
+      new ConvexError({
+        code: "DEBT_HAS_PAYMENTS",
+        message: "Aquest deute té pagaments i no es pot esborrar.",
+      }),
+    );
+
+    await expect(
+      attemptDeleteNetWorthItem(removers, { kind: "debt", id: debtId }),
+    ).resolves.toBe("Aquest deute té pagaments i no es pot esborrar.");
+  });
+
   it("returns a generic message for other backend errors", async () => {
     const removers = makeRemovers();
     removers.removeAsset.mockRejectedValue(
@@ -63,5 +77,17 @@ describe("attemptDeleteNetWorthItem", () => {
     await expect(
       attemptDeleteNetWorthItem(removers, { kind: "debt", id: debtId }),
     ).resolves.toBe(DELETE_ERROR_MESSAGES.debt);
+  });
+
+  it("explains that an account with movements can only be closed (US3.5)", async () => {
+    const removers = makeRemovers();
+    const message = "Aquest compte té moviments i no es pot esborrar. Tanca'l en lloc d'esborrar-lo.";
+    removers.removeAsset.mockRejectedValue(
+      new ConvexError({ code: "ACCOUNT_HAS_MOVEMENTS", message }),
+    );
+
+    await expect(
+      attemptDeleteNetWorthItem(removers, { kind: "asset", id: assetId }),
+    ).resolves.toBe(message);
   });
 });

@@ -1,5 +1,6 @@
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
+import { GROUP_CLOSED_MESSAGE } from "../../../../convex/groups";
 import { INVALID_GROUP_CODE_MESSAGE } from "../../../../convex/lib/groupCodes";
 import { getJoinGroupErrors, JOIN_ERROR_ALERT, parseJoinCode } from "./useJoinGroupForm";
 
@@ -34,6 +35,12 @@ describe("getJoinGroupErrors", () => {
     const error = new ConvexError({ code: "INVALID_CODE", message: INVALID_GROUP_CODE_MESSAGE });
 
     expect(getJoinGroupErrors(error)).toEqual({ codeError: INVALID_GROUP_CODE_MESSAGE });
+  });
+
+  it("says the group is closed under the field (US4.4 AC2)", () => {
+    const error = new ConvexError({ code: "GROUP_CLOSED", message: GROUP_CLOSED_MESSAGE });
+
+    expect(getJoinGroupErrors(error)).toEqual({ codeError: "Aquest grup està tancat." });
   });
 
   it("shows a general alert for any other error", () => {
