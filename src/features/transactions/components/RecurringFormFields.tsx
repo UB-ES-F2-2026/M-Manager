@@ -1,4 +1,6 @@
+import AccountField from "../../../components/ui/AccountField";
 import TextField from "../../../components/ui/TextField";
+import type { AccountOption } from "../../../lib/accountOptions";
 import type { RecurringFieldErrors, RecurringFields } from "../hooks/useRecurringForm";
 import CategoryField from "./CategoryField";
 import { FrequencyField } from "./RecurrenceFields";
@@ -6,17 +8,20 @@ import { FrequencyField } from "./RecurrenceFields";
 type RecurringFormFieldsProps = {
   fields: RecurringFields;
   fieldErrors: RecurringFieldErrors;
+  /** Choices of «Compte» (US3.5). */
+  accounts: readonly AccountOption[];
   disabled: boolean;
   setField: <K extends keyof RecurringFields>(name: K, value: RecurringFields[K]) => void;
 };
 
 /**
- * What can be changed in a recurring payment (US2.6): amount, concept,
+ * What can be changed in a recurring payment (US2.6): amount, concept, account,
  * category, frequency and payment day. Same inputs as the transaction form.
  */
 export default function RecurringFormFields({
   fields,
   fieldErrors,
+  accounts,
   disabled,
   setField,
 }: RecurringFormFieldsProps) {
@@ -41,6 +46,13 @@ export default function RecurringFormFields({
         value={fields.concept}
         onChange={(event) => setField("concept", event.target.value)}
         error={fieldErrors.concept}
+        disabled={disabled}
+      />
+      <AccountField
+        accounts={accounts}
+        value={fields.accountId}
+        onChange={(accountId) => setField("accountId", accountId)}
+        error={fieldErrors.accountId}
         disabled={disabled}
       />
       <CategoryField

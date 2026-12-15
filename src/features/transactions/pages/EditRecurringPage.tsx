@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../../../convex/_generated/api";
 import Button from "../../../components/ui/Button";
 import FormAlert from "../../../components/ui/FormAlert";
+import { selectAccountOptions, type AccountOption } from "../../../lib/accountOptions";
 import { formatMoney } from "../../../lib/money";
 import SessionLoading from "../../auth/components/SessionLoading";
 import RecurringFormFields from "../components/RecurringFormFields";
@@ -18,13 +19,15 @@ const TYPE_LABELS = { expense: "Despesa", income: "Ingrés" } as const;
 /**
  * US2.6: «Editar el recurrent», at /recurring/:recurringId/edit. Changes only
  * affect the movements generated from now on. A finished payment is read-only.
+ * Also loads the user's accounts for the «Compte» dropdown (US3.5).
  */
 export default function EditRecurringPage() {
   const { recurringId = "" } = useParams();
   const navigate = useNavigate();
   const rule = useQuery(api.recurring.get, { recurringId });
+  const netWorth = useQuery(api.netWorth.list);
 
-  if (rule === undefined) {
+  if (rule === undefined || netWorth === undefined) {
     return <SessionLoading />;
   }
 
@@ -67,6 +70,7 @@ export default function EditRecurringPage() {
           key={rule._id}
           rule={rule}
           status={rule.status}
+          accounts={selectAccountOptions(netWorth.assets, rule.accountId)}
           onSaved={() => navigate(RECURRING_LIST_PATH, { replace: true })}
         />
       )}
@@ -90,18 +94,21 @@ function EditRecurringLayout({ children }: { children: ReactNode }) {
   );
 }
 
-/** Mounted only once the payment has loaded, so the form starts filled in. */
+/** Mounted only once the payment and the accounts have loaded, so the form starts filled in. */
 function EditRecurringForm({
   rule,
   status,
+  accounts,
   onSaved,
 }: {
   rule: RecurringRule;
   status: "active" | "paused";
+  accounts: readonly AccountOption[];
   onSaved: () => void;
 }) {
   const { fields, errors, isSubmitting, setField, handleSubmit } = useRecurringForm(
     rule,
+    accounts,
     onSaved,
   );
   const { fieldErrors, alert } = errors;
@@ -113,6 +120,7 @@ function EditRecurringForm({
         <RecurringFormFields
           fields={fields}
           fieldErrors={fieldErrors}
+          accounts={accounts}
           disabled={isSubmitting}
           setField={setField}
         />

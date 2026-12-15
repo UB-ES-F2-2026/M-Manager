@@ -2,6 +2,7 @@ import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
 import type { Id } from "../../../../convex/_generated/dataModel";
 import { DAY_OF_MONTH_MESSAGE } from "../../../../convex/lib/recurrenceFrequencies";
+import { NO_ACCOUNT, type AccountOption } from "../../../lib/accountOptions";
 import {
   getRecurringErrors,
   parseRecurringFields,
@@ -18,7 +19,20 @@ import {
   REQUIRED_FIELD_MESSAGE,
 } from "./useTransactionForm";
 
-// US2.6: «Editar el recurrent» — amount, concept, category, frequency and day.
+// US2.6: «Editar el recurrent» — amount, concept, account, category, frequency and day.
+
+const BANK: AccountOption = {
+  id: "account-1" as Id<"assets">,
+  name: "Compte corrent",
+  label: "Compte corrent",
+  balanceCents: 325000,
+};
+const CASH: AccountOption = {
+  id: "account-2" as Id<"assets">,
+  name: "Efectiu",
+  label: "Efectiu",
+  balanceCents: 30000,
+};
 
 const RULE: RecurringRule = {
   _id: "rule-1" as Id<"recurringTransactions">,
@@ -37,19 +51,31 @@ const VALID_FIELDS: RecurringFields = {
   amount: "13,99",
   category: "subscriptions",
   concept: "  Netflix Premium  ",
+  accountId: NO_ACCOUNT,
   frequency: "monthly",
   dayOfMonth: "1",
 };
 
 describe("ruleToFields", () => {
   it("starts the form with the saved values", () => {
-    expect(ruleToFields(RULE)).toEqual({
+    expect(ruleToFields({ ...RULE, accountId: BANK.id }, [BANK, CASH])).toEqual({
       amount: "12,99",
       category: "subscriptions",
       concept: "Netflix",
+      accountId: BANK.id,
       frequency: "monthly",
       dayOfMonth: "24",
     });
+  });
+
+  it("starts with «Sense compte» when the payment has no account", () => {
+    expect(ruleToFields(RULE, [BANK, CASH]).accountId).toBe(NO_ACCOUNT);
+  });
+
+  it("starts with «Sense compte» when its account no longer exists", () => {
+    const accountId = "deleted" as Id<"assets">;
+
+    expect(ruleToFields({ ...RULE, accountId }, [BANK, CASH]).accountId).toBe(NO_ACCOUNT);
   });
 });
 
@@ -67,12 +93,19 @@ describe("parseRecurringFields", () => {
     });
   });
 
-  it("keeps the rule's account, because the form has no «Compte» field yet (US3.5)", () => {
-    const accountId = "account-1" as Id<"assets">;
+  it("sends the chosen account (US3.5)", () => {
+    const { args } = parseRecurringFields({ ...VALID_FIELDS, accountId: CASH.id }, RULE);
 
-    const { args } = parseRecurringFields(VALID_FIELDS, { ...RULE, accountId });
+    expect(args?.accountId).toBe(CASH.id);
+  });
 
-    expect(args?.accountId).toBe(accountId);
+  it("sends no account for «Sense compte», so the saved one is removed", () => {
+    const ruleWithAccount: RecurringRule = { ...RULE, accountId: BANK.id };
+
+    const { args } = parseRecurringFields(VALID_FIELDS, ruleWithAccount);
+
+    expect(args).not.toBeNull();
+    expect(args).not.toHaveProperty("accountId");
   });
 
   it("keeps the saved month when the payment becomes yearly", () => {
@@ -119,6 +152,15 @@ describe("getRecurringErrors", () => {
     const error = new ConvexError({ code: "INVALID_DAY_OF_MONTH", message: DAY_OF_MONTH_MESSAGE });
     expect(getRecurringErrors(error)).toEqual({
       fieldErrors: { dayOfMonth: DAY_OF_MONTH_MESSAGE },
+    });
+  });
+
+  it.each([
+    ["ACCOUNT_CLOSED", "El compte Compte antic està tancat."],
+    ["INVALID_ACCOUNT", "Tria un compte bancari o l'efectiu."],
+  ])("puts %s under «Compte»", (code, message) => {
+    expect(getRecurringErrors(new ConvexError({ code, message }))).toEqual({
+      fieldErrors: { accountId: message },
     });
   });
 

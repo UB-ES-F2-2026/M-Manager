@@ -14,6 +14,7 @@ import {
   type TransactionCategory,
 } from "../../../../convex/lib/transactionCategories";
 import { assertValidAmountCents, assertValidConcept } from "../../../../convex/lib/validation";
+import { NO_ACCOUNT, type AccountChoice, type AccountOption } from "../../../lib/accountOptions";
 import { parseMoney, toAmountInputValue } from "../../../lib/money";
 import { parseDayOfMonth } from "../recurrenceFields";
 import {
@@ -34,12 +35,14 @@ export type RecurringFields = {
   amount: string;
   category: TransactionCategory | "";
   concept: string;
+  /** «Compte» dropdown (US3.5): the account, or "" for «Sense compte». */
+  accountId: AccountChoice;
   frequency: RecurrenceFrequency;
   /** Payment day as typed, "1"–"28". */
   dayOfMonth: string;
 };
 
-type ValidatedField = "amount" | "category" | "concept" | "dayOfMonth";
+type ValidatedField = "amount" | "category" | "concept" | "accountId" | "dayOfMonth";
 
 export type RecurringFieldErrors = Partial<Record<ValidatedField, string>>;
 
@@ -75,12 +78,21 @@ export const RECURRING_SAVE_ERROR_ALERT: FormAlertMessage = {
   description: "Torna-ho a provar d'aquí a una estona.",
 };
 
-/** Form values of a stored recurring payment, so the form starts filled in. */
-export function ruleToFields(rule: RecurringRule): RecurringFields {
+/**
+ * Form values of a stored recurring payment, so the form starts filled in.
+ * If its account is not one of `accounts` (it was deleted), the form starts
+ * with «Sense compte», which is what the dropdown can show.
+ */
+export function ruleToFields(
+  rule: RecurringRule,
+  accounts: readonly AccountOption[],
+): RecurringFields {
+  const account = accounts.find((option) => option.id === rule.accountId);
   return {
     amount: toAmountInputValue(rule.amountCents),
     category: rule.category,
     concept: rule.concept,
+    accountId: account?.id ?? NO_ACCOUNT,
     frequency: rule.frequency,
     dayOfMonth: String(rule.dayOfMonth),
   };
@@ -94,12 +106,11 @@ function isTransactionCategory(value: string): value is TransactionCategory {
  * Checks every field with the same rules as the backend and builds the
  * arguments of `api.recurring.update`; `args` is null while there is any error.
  * The month of yearly rules is not editable (US2.6), so it keeps the saved one.
- * The form has no «Compte» field yet (#282), so the rule keeps its account:
- * `recurring.update` without `accountId` would leave it «Sense compte».
+ * «Sense compte» sends no `accountId`, which removes the saved one.
  */
 export function parseRecurringFields(
   fields: RecurringFields,
-  rule: Pick<RecurringRule, "_id" | "monthOfYear" | "accountId">,
+  rule: Pick<RecurringRule, "_id" | "monthOfYear">,
 ): { args: UpdateRecurringArgs | null; errors: RecurringFieldErrors } {
   const errors: RecurringFieldErrors = {};
 
@@ -150,7 +161,7 @@ export function parseRecurringFields(
       amountCents,
       category,
       concept,
-      ...(rule.accountId === undefined ? {} : { accountId: rule.accountId }),
+      ...(fields.accountId === NO_ACCOUNT ? {} : { accountId: fields.accountId }),
       recurrence: { frequency: fields.frequency, dayOfMonth, monthOfYear: rule.monthOfYear },
     },
     errors,
@@ -160,6 +171,8 @@ export function parseRecurringFields(
 const FIELD_BY_ERROR_CODE: Record<string, ValidatedField> = {
   INVALID_AMOUNT: "amount",
   INVALID_CONCEPT: "concept",
+  INVALID_ACCOUNT: "accountId",
+  ACCOUNT_CLOSED: "accountId",
   INVALID_DAY_OF_MONTH: "dayOfMonth",
 };
 
@@ -183,10 +196,17 @@ export function getRecurringErrors(error: unknown): RecurringErrors {
 /**
  * Form state and submit logic of «Editar el recurrent» (US2.6).
  * Only the rule changes: movements already generated stay as they are.
+ * `accounts` are the choices of «Compte» (`selectAccountOptions`).
  */
-export function useRecurringForm(rule: RecurringRule, onSaved: () => void) {
+export function useRecurringForm(
+  rule: RecurringRule,
+  accounts: readonly AccountOption[],
+  onSaved: () => void,
+) {
   const updateRecurring = useMutation(api.recurring.update);
-  const [fields, setFields] = useState<RecurringFields>(() => ruleToFields(rule));
+  const [fields, setFields] = useState<RecurringFields>(() =>
+    ruleToFields(rule, accounts),
+  );
   const [errors, setErrors] = useState<RecurringErrors>({ fieldErrors: {} });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
