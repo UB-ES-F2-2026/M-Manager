@@ -5,8 +5,8 @@ import {
   retrieveAccount,
 } from "@convex-dev/auth/server";
 import type { GenericActionCtx } from "convex/server";
-import { Scrypt } from "lucia";
 import type { DataModel } from "./_generated/dataModel";
+import { hashPassword, verifyPassword } from "./lib/passwordHash";
 import {
   assertValidEmail,
   assertValidPassword,
@@ -93,12 +93,8 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
         }
       },
       crypto: {
-        async hashSecret(password: string) {
-          return await new Scrypt().hash(password);
-        },
-        async verifySecret(password: string, hash: string) {
-          return await new Scrypt().verify(hash, password);
-        },
+        hashSecret: hashPassword,
+        verifySecret: verifyPassword,
       },
     }),
   ],
